@@ -680,7 +680,7 @@ def chat(req:ChatRequest):
                 raise HTTPException(status_code=503, detail="Gemini API 키가 Render에 설정되지 않았습니다. GEMINI_API_KEY 또는 GEMINI_CHAT_API_KEY를 등록하세요.")
             from google import genai
             from google.genai import types
-            model = os.getenv("GEMINI_CHAT_MODEL", "gemini-2.5-flash").strip()
+            model = os.getenv("GEMINI_CHAT_MODEL", "gemini-3.8-flash").strip()
             # SDK timeout is milliseconds. Retry only transient server/rate-limit failures once.
             client = genai.Client(api_key=key, http_options=types.HttpOptions(timeout=60000))
             response = None
