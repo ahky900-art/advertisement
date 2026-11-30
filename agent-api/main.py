@@ -652,13 +652,26 @@ def overview():
 
 @app.post("/agent/chat")
 def chat(req:ChatRequest):
+    import logging
+    import re
+    logger = logging.getLogger("agent.chat")
     system_instruction = "과메기 온라인 판매대행 마케팅 분석 보조자. YouTube Data API를 호출하지 않는다. 유튜브 참고가 필요하면 사용자가 제공한 링크 또는 YouTube 검색 결과 링크만 제안하고, 영상 제목·조회수·좋아요·댓글을 확인했다고 주장하지 않는다. 검색하지 않은 웹사이트나 시장 데이터를 검색했다고 주장하지 않는다. 수익성은 판매가에서 원물·손질·야채·포장·배송정산·플랫폼수수료·광고비를 차감한 공헌이익으로 평가. 확인되지 않은 비용은 가정으로 분리. 게시·가격·재고·광고예산·주문 등 외부 변경은 제안만 하며 실행했다고 주장하지 말 것."
+    model = ""
     try:
-        context = {"smartStoreProducts":None,"naverAds":get_ads(),"ordersAndSales":"미연결","research":None}
-        try:
-            context["smartStoreProducts"] = get_products(10)
-        except Exception as exc:
-            context["smartStoreProducts"] = {"error":str(exc)}
+        # 일반 대화에서는 네이버 API를 호출하지 않아 불필요한 대기와 외부 API 장애를 방지합니다.
+        context = {"ordersAndSales":"미연결","research":None}
+        data_intent = bool(re.search(r"광고|상품|가격|원가|매출|판매|클릭|노출|스마트스토어|재고|전환|성과|주문|과메기|수익|마진", req.message, re.I))
+        if data_intent:
+            try:
+                context["naverAds"] = get_ads()
+            except Exception as exc:
+                logger.warning("naver_ads_context_failed: %s: %s", type(exc).__name__, str(exc)[:500])
+                context["naverAds"] = {"available":False,"error":type(exc).__name__}
+            try:
+                context["smartStoreProducts"] = get_products(10)
+            except Exception as exc:
+                logger.warning("naver_products_context_failed: %s: %s", type(exc).__name__, str(exc)[:500])
+                context["smartStoreProducts"] = {"available":False,"error":type(exc).__name__}
         prompt = "연결 데이터(YouTube API 미사용, 링크 기반 참고만 가능):\\n" + json.dumps(context,ensure_ascii=False,default=str) + "\\n\\n사용자 요청:\\n" + req.message
 
         if req.provider == "gemini":
@@ -667,13 +680,43 @@ def chat(req:ChatRequest):
                 raise HTTPException(status_code=503, detail="Gemini API 키가 Render에 설정되지 않았습니다. GEMINI_API_KEY 또는 GEMINI_CHAT_API_KEY를 등록하세요.")
             from google import genai
             from google.genai import types
-            model = os.getenv("GEMINI_CHAT_MODEL", "gemini-3.8-flash").strip()
-            client = genai.Client(api_key=key)
-            response = client.models.generate_content(
-                model=model,
-                contents=prompt,
-                config=types.GenerateContentConfig(system_instruction=system_instruction)
-            )
+            model = os.getenv("GEMINI_CHAT_MODEL", "gemini-2.5-flash").strip()
+            # SDK timeout is milliseconds. Retry only transient server/rate-limit failures once.
+            client = genai.Client(api_key=key, http_options=types.HttpOptions(timeout=60000))
+            response = None
+            last_error = None
+            for attempt in range(2):
+                try:
+                    response = client.models.generate_content(
+                        model=model,
+                        contents=prompt,
+                        config=types.GenerateContentConfig(system_instruction=system_instruction)
+                    )
+                    break
+                except Exception as exc:
+                    last_error = exc
+                    message = str(exc)
+                    match = re.search(r"\\b(400|401|403|404|408|429|500|502|503|504)\\b", message)
+                    status = int(match.group(1)) if match else None
+                    logger.exception("gemini_generate_content_failed attempt=%s model=%s status=%s error=%s", attempt + 1, model, status, message[:1200])
+                    if attempt == 0 and status in (408,429,500,502,503,504):
+                        time.sleep(1.5)
+                        continue
+                    break
+            if response is None:
+                message = str(last_error or "Gemini 응답이 없습니다.")
+                match = re.search(r"\\b(400|401|403|404|408|429|500|502|503|504)\\b", message)
+                status = int(match.group(1)) if match else None
+                safe_message = message[:700]
+                if key:
+                    safe_message = safe_message.replace(key, "[REDACTED]")
+                if status in (429,500,502,503,504,408):
+                    raise HTTPException(status_code=503, detail=f"Gemini 일시적 오류(HTTP {status or 'unknown'}): {safe_message}")
+                if status in (401,403):
+                    raise HTTPException(status_code=502, detail=f"Gemini 인증/권한 오류(HTTP {status}): {safe_message}")
+                if status == 404:
+                    raise HTTPException(status_code=502, detail=f"Gemini 모델 또는 API 경로를 찾을 수 없습니다(HTTP 404): {safe_message}")
+                raise HTTPException(status_code=502, detail=f"Gemini 호출 실패: {type(last_error).__name__}: {safe_message}")
             answer = response.text or ""
             provider = "gemini"
         else:
@@ -692,18 +735,24 @@ def chat(req:ChatRequest):
             provider = "openai"
 
         if not answer.strip():
-            raise RuntimeError("EMPTY_MODEL_RESPONSE")
+            raise HTTPException(status_code=502, detail="AI 모델이 빈 답변을 반환했습니다. 모델 응답 및 안전 필터 상태를 확인하세요.")
         history_saved = False
         try:
             save_chat_turn(req.client_id, req.conversation_id, req.message, answer, model)
             history_saved = True
-        except Exception:
-            history_saved = False
+        except Exception as exc:
+            logger.warning("chat_history_save_failed: %s: %s", type(exc).__name__, str(exc)[:300])
         return {"reply":answer,"model":model,"provider":provider,"conversation_id":str(req.conversation_id),"history_saved":history_saved}
     except HTTPException:
         raise
     except Exception as exc:
-        raise HTTPException(status_code=502,detail=f"{req.provider.upper()} 요청 실패: {type(exc).__name__}") from exc
+        logger.exception("agent_chat_unhandled_error provider=%s model=%s error=%s", req.provider, model, str(exc)[:1200])
+        safe_message = str(exc)[:700]
+        for secret_name in ("GEMINI_CHAT_API_KEY","GEMINI_API_KEY","POSTECH_API_KEY","OPENAI_API_KEY"):
+            secret = os.getenv(secret_name)
+            if secret:
+                safe_message = safe_message.replace(secret, "[REDACTED]")
+        raise HTTPException(status_code=502,detail=f"{req.provider.upper()} 요청 실패: {type(exc).__name__}: {safe_message}") from exc
 
 @app.get("/agent/capabilities/legacy")
 def capabilities():
