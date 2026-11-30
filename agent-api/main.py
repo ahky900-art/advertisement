@@ -660,7 +660,7 @@ def chat(req:ChatRequest):
     try:
         # 일반 대화에서는 네이버 API를 호출하지 않아 불필요한 대기와 외부 API 장애를 방지합니다.
         context = {"ordersAndSales":"미연결","research":None}
-        data_intent = bool(re.search(r"광고|상품|가격|원가|매출|판매|클릭|노출|스마트스토어|재고|전환|성과|주문|과메기|수익|마진", req.message, re.I))
+        data_intent = bool(re.search(r"광고\\s*(성과|데이터|분석|비용)|상품\\s*(정보|목록|조회)|가격\\s*(조회|비교)|원가\\s*(계산|분석)|매출\\s*데이터|클릭수|노출수|스마트스토어\\s*(상품|가격)|재고\\s*조회|주문내역|공헌이익|마진\\s*계산", req.message, re.I))
         if data_intent:
             try:
                 context["naverAds"] = get_ads()
