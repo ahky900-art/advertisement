@@ -681,8 +681,8 @@ def chat(req:ChatRequest):
             from google import genai
             from google.genai import types
             model = os.getenv("GEMINI_CHAT_MODEL", "gemini-3.8-flash").strip()
-            # SDK timeout is milliseconds. Retry only transient server/rate-limit failures once.
-            client = genai.Client(api_key=key, http_options=types.HttpOptions(timeout=60000))
+            # Fast-fail policy: cap Gemini wait to 20s; avoid long retries that amplify user-perceived latency.
+            client = genai.Client(api_key=key, http_options=types.HttpOptions(timeout=20000))
             response = None
             last_error = None
             for attempt in range(2):
@@ -699,8 +699,10 @@ def chat(req:ChatRequest):
                     match = re.search(r"\b(400|401|403|404|408|429|500|502|503|504)\b", message)
                     status = int(match.group(1)) if match else None
                     logger.exception("gemini_generate_content_failed attempt=%s model=%s status=%s error=%s", attempt + 1, model, status, message[:1200])
-                    if attempt == 0 and status in (408,429,500,502,503,504):
-                        time.sleep(1.5)
+                    # Retry only rate limiting once; 503/504 are capacity/deadline errors and retrying
+                    # synchronously makes the chat feel stalled. Return a fast, actionable error instead.
+                    if attempt == 0 and status == 429:
+                        time.sleep(0.5)
                         continue
                     break
             if response is None:
