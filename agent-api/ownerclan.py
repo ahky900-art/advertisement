@@ -3,7 +3,8 @@ import os, json, math, sqlite3, secrets, html, time
 from urllib.parse import urlparse
 from pathlib import Path
 import requests
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
+from ownerclan_auth import require_admin, auth_router
 from pydantic import BaseModel, Field
 
 FIELDS = '''key name model production origin price pricePolicy fixedPrice shippingFee shippingType status
@@ -66,10 +67,7 @@ def db():
     c.commit(); return c
 
 def make_router(commerce_token,commerce):
-    def auth(authorization:str=Header(default='')):
-        expected=os.getenv('OWNERCLAN_OPERATOR_TOKEN','')
-        if not expected or not secrets.compare_digest(authorization,'Bearer '+expected): raise HTTPException(401,'관리자 인증 필요')
-    r=APIRouter(prefix='/ownerclan',dependencies=[Depends(auth)])
+    r=APIRouter(prefix='/ownerclan',dependencies=[Depends(require_admin)])
     def naver(method,path,**kwargs):
         return checked(requests.request(method,commerce+path,headers={'Authorization':'Bearer '+commerce_token()},timeout=45,**kwargs))
     @r.post('/search')
@@ -90,7 +88,7 @@ def make_router(commerce_token,commerce):
         return {'items':rows,'scanned':scanned,'more':more,'reserved':len(used),'remaining':max(0,100-len(used))}
     @r.post('/publish')
     def publish(p:Publish):
-        if not p.approved or os.getenv('OWNERCLAN_ENABLE_WRITES')!='1': raise HTTPException(403,'등록 활성화 및 승인 필요')
+        if not p.approved or os.getenv('OWNERCLAN_ENABLE_WRITES')!='1' or os.getenv('OWNERCLAN_DB_PATH','').startswith('/tmp/'): raise HTTPException(403,'등록 활성화 및 승인 필요')
         t=token(); x=eligible(gql('query { item(key: '+json.dumps(p.key)+') { '+FIELDS+' content } }',t)['item'],p.settings.minimum,p.settings.maximum,p.settings.margin,p.settings.fee)
         if not x or x['cost']!=p.expected_cost or x['sale']!=p.expected_sale: raise HTTPException(409,'상품 상태/가격 변경: 다시 검색 및 승인')
         m=p.metadata
@@ -121,4 +119,7 @@ def make_router(commerce_token,commerce):
             result=naver('POST','/v2/products',json=payload)
             c.execute('UPDATE registrations SET state=?,result=? WHERE key=?',('registered',json.dumps(result,ensure_ascii=False),p.key)); c.commit(); return result
         finally: c.close()
-    return r
+    combined=APIRouter()
+    combined.include_router(auth_router)
+    combined.include_router(r)
+    return combined
