@@ -43,7 +43,7 @@ class Login(BaseModel):
 
 @auth_router.get('/ownerclan/ui',response_class=HTMLResponse,include_in_schema=False)
 def ui():
-    return HTMLResponse(Path(__file__).with_name('ownerclan_ui.html').read_text(encoding='utf-8'),headers={'Cache-Control':'no-store','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src https:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"})
+    return HTMLResponse(Path(__file__).with_name('ownerclan_ui.html').read_text(encoding='utf-8'),headers={'Cache-Control':'no-store','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src https: data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"})
 
 @auth_router.get('/ownerclan/session')
 def session(request:Request,response:Response):
