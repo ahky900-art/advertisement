@@ -161,3 +161,6 @@ def chat(req:ChatRequest):
 @app.get("/agent/capabilities")
 def capabilities():
     return {"chat":bool(os.getenv("OPENAI_API_KEY") or os.getenv("GEMINI_CHAT_API_KEY") or os.getenv("GEMINI_API_KEY")),"providers":{"openai":bool(os.getenv("OPENAI_API_KEY")),"gemini":bool(os.getenv("GEMINI_CHAT_API_KEY") or os.getenv("GEMINI_API_KEY"))},"read_only_data_connectors":{"naver_commerce_products":commerce_configured(),"naver_search_ads":True,"instagram_snapshot":True,"orders_and_sales":False},"task_approval":False,"external_execution":False}
+
+from ownerclan import make_router
+app.include_router(make_router(commerce_token, COMMERCE))
