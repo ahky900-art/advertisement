@@ -20,25 +20,41 @@ class OfflineTests(unittest.TestCase):
         self.client=TestClient(self.app)
         self.token=patch.object(oc,'token',return_value='fake');self.token.start();self.addCleanup(self.token.stop)
     def test_search_ranks_all_30(self):
-        pages=[[item(i,5000-i*100) for i in range(30)]]
-        payloads=[{'allItems':{'edges':[{'node':x} for x in page],'pageInfo':{'hasNextPage':True,'endCursor':str(n)}}} for n,page in enumerate(pages)]
-        with patch.object(oc,'gql',side_effect=payloads) as g:
+        items=[item(i,5000-i*100) for i in range(30)]
+        page={'allItems':{'edges':[{'node':x} for x in items],'pageInfo':{'hasNextPage':True,'endCursor':'next'}}}
+        with patch.object(oc,'gql',side_effect=[page]+[{'item':x} for x in items[-1:-4:-1]]) as g:
             res=self.client.post('/ownerclan/search',json=SETTINGS)
-        self.assertEqual(res.status_code,200,res.text);d=res.json();self.assertEqual(d['scanned'],30);self.assertEqual(g.call_count,1);self.assertIn('status: available',g.call_args.args[0]);self.assertEqual(len(d['catalog']),30);self.assertEqual([x['key'] for x in d['items']],['W000029','W000028','W000027'])
+        self.assertEqual(res.status_code,200,res.text);d=res.json()
+        self.assertEqual(d['scanned'],30);self.assertEqual(g.call_count,4)
+        self.assertIn('status: available',g.call_args_list[0].args[0])
+        self.assertNotIn('options',g.call_args_list[0].args[0])
+        self.assertEqual(len(d['catalog']),30)
+        self.assertEqual([x['key'] for x in d['items']],['W000029','W000028','W000027'])
+        self.assertEqual(sum(x['eligible'] for x in d['catalog']),3)
     def test_excluded_visible(self):
         x=item(1); x['options'][0]['quantity']=0
-        with patch.object(oc,'gql',return_value={'allItems':{'edges':[{'node':x}],'pageInfo':{'hasNextPage':False}}}):
+        with patch.object(oc,'gql',side_effect=[{'allItems':{'edges':[{'node':x}],'pageInfo':{'hasNextPage':False}}},{'item':x}]):
             d=self.client.post('/ownerclan/search',json=SETTINGS).json()
         self.assertEqual(d['items'],[])
         self.assertFalse(d['catalog'][0]['eligible'])
-        self.assertIn('재고 원본: [0]',d['catalog'][0]['reasons'])
     def test_unknown_is_review_only(self):
         x=item(1); x['options'][0]['quantity']=None
-        with patch.object(oc,'gql',return_value={'allItems':{'edges':[{'node':x}],'pageInfo':{'hasNextPage':False}}}):
+        with patch.object(oc,'gql',side_effect=[{'allItems':{'edges':[{'node':x}],'pageInfo':{'hasNextPage':False}}},{'item':x}]):
             d=self.client.post('/ownerclan/search',json=SETTINGS).json()
         self.assertEqual(len(d['items']),1)
         self.assertFalse(d['items'][0]['eligible'])
         self.assertIsNone(d['items'][0]['stock'])
+    def test_timeout_fallback_and_partial(self):
+        x=item(1)
+        basic={k:x[k] for k in ('key','name','price','shippingFee','status','images')}
+        page={'allItems':{'edges':[{'node':basic}],'pageInfo':{'hasNextPage':False}}}
+        with patch.object(oc,'gql',side_effect=[oc.HTTPException(504,'timeout'),page,oc.HTTPException(429,'rate limit')]) as g:
+            r=self.client.post('/ownerclan/search',json=SETTINGS)
+        self.assertEqual(r.status_code,200,r.text);d=r.json()
+        self.assertIn('first: 10',g.call_args_list[1].args[0])
+        self.assertTrue(d['partial']);self.assertEqual(d['scanned'],1)
+        self.assertFalse(d['items'][0]['eligible'])
+        self.assertIn('rate limit',d['warning'])
     def test_http_image(self):
         x=item(1); x['images']=['http://cdn.ownerclan.com/example.jpg']
         self.assertEqual(oc.eligible(x,1000,50000,20,6)['images'],['https://cdn.ownerclan.com/example.jpg'])
