@@ -24,14 +24,24 @@ class OfflineTests(unittest.TestCase):
         payloads=[{'allItems':{'edges':[{'node':x} for x in page],'pageInfo':{'hasNextPage':True,'endCursor':str(n)}}} for n,page in enumerate(pages)]
         with patch.object(oc,'gql',side_effect=payloads) as g:
             res=self.client.post('/ownerclan/search',json=SETTINGS)
-        self.assertEqual(res.status_code,200,res.text);d=res.json();self.assertEqual(d['scanned'],30);self.assertEqual(g.call_count,1);self.assertEqual(len(d['catalog']),30);self.assertEqual([x['key'] for x in d['items']],['W000029','W000028','W000027'])
+        self.assertEqual(res.status_code,200,res.text);d=res.json();self.assertEqual(d['scanned'],30);self.assertEqual(g.call_count,1);self.assertIn('status: available',g.call_args.args[0]);self.assertEqual(len(d['catalog']),30);self.assertEqual([x['key'] for x in d['items']],['W000029','W000028','W000027'])
     def test_excluded_visible(self):
-        x=item(1); x['options'][0]['quantity']=2
+        x=item(1); x['options'][0]['quantity']=0
         with patch.object(oc,'gql',return_value={'allItems':{'edges':[{'node':x}],'pageInfo':{'hasNextPage':False}}}):
             d=self.client.post('/ownerclan/search',json=SETTINGS).json()
         self.assertEqual(d['items'],[])
         self.assertFalse(d['catalog'][0]['eligible'])
-        self.assertIn('재고 부족/미확인',d['catalog'][0]['reasons'])
+        self.assertIn('재고 원본: [0]',d['catalog'][0]['reasons'])
+    def test_unknown_is_review_only(self):
+        x=item(1); x['options'][0]['quantity']=None
+        with patch.object(oc,'gql',return_value={'allItems':{'edges':[{'node':x}],'pageInfo':{'hasNextPage':False}}}):
+            d=self.client.post('/ownerclan/search',json=SETTINGS).json()
+        self.assertEqual(len(d['items']),1)
+        self.assertFalse(d['items'][0]['eligible'])
+        self.assertIsNone(d['items'][0]['stock'])
+    def test_http_image(self):
+        x=item(1); x['images']=['http://cdn.ownerclan.com/example.jpg']
+        self.assertEqual(oc.eligible(x,1000,50000,20,6)['images'],['https://cdn.ownerclan.com/example.jpg'])
     def test_ledger_and_cap(self):
         oc.reserve('W1');self.assertIn('W1',oc.used_keys());
         with self.assertRaises(oc.HTTPException):oc.reserve('W1')

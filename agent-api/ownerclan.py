@@ -66,13 +66,46 @@ def _gql(q,t):
     if not isinstance(d.get('data'),dict): raise HTTPException(502,'오너클랜 상품 데이터 없음')
     return d['data']
 
+def normalize_images(x):
+    x=dict(x)
+    images=x.get('images') or []
+    if isinstance(images,str): images=[images]
+    result=[]
+    for url in images:
+        if not isinstance(url,str): continue
+        if url.startswith('//'): url='https:'+url
+        u=urlparse(url)
+        if u.scheme=='http' and u.hostname=='cdn.ownerclan.com' and not u.username and not u.password and u.port in (None,80):
+            url='https://cdn.ownerclan.com'+u.path+('?' + u.query if u.query else '')
+        if urlparse(url).scheme=='https': result.append(url)
+    x['images']=result
+    return x
+
 def eligible(x,lo,hi,margin,fee):
     try:
-        opts=x['options']; p=float(x['price']); shipping=float(x['shippingFee']); fixed=float(x.get('fixedPrice') or 0)
-        if not (x['status']=='available' and x['openmarketSellable'] is True and x['adultOnly'] is False and x['returnable'] is True and len(opts)==1 and not opts[0].get('optionAttributes') and int(opts[0]['quantity'])>=10 and float(opts[0]['price'])==p and lo<=p<=hi and p>0 and shipping>=0 and margin+fee<100 and x.get('images')): return None
+        x=normalize_images(x); opts=x['options']; p=float(x['price']); shipping=float(x['shippingFee']); fixed=float(x.get('fixedPrice') or 0)
+        if not (str(x['status']).strip().lower()=='available' and x['openmarketSellable'] is True and x['adultOnly'] is False and x['returnable'] is True and len(opts)==1 and not opts[0].get('optionAttributes') and int(opts[0]['quantity'])>=1 and float(opts[0]['price'])==p and lo<=p<=hi and p>0 and shipping>=0 and margin+fee<100 and x.get('images')): return None
         cost=math.ceil(p+shipping); sale=math.ceil(max(cost/(1-(margin+fee)/100),fixed)/10)*10
         if fixed>0 and sale!=fixed: return None
         return dict(x,cost=cost,sale=sale,stock=min(int(opts[0]['quantity']),10))
+    except (KeyError,TypeError,ValueError,OverflowError): return None
+
+def recommendation(x,s):
+    """Price and relevance shortlist; unknown inventory never authorizes publishing."""
+    try:
+        if str(x.get('status','')).lower()!='available': return None
+        p=float(x['price']); shipping=float(x['shippingFee'])
+        if not (s.minimum<=p<=s.maximum and p>0 and shipping>=0): return None
+        if x.get('openmarketSellable') is False or x.get('adultOnly') is True: return None
+        opts=x.get('options') or []
+        quantities=[]
+        for o in opts:
+            try: quantities.append(int(o['quantity']))
+            except (KeyError,TypeError,ValueError): pass
+        if opts and len(quantities)==len(opts) and max(quantities)<=0: return None
+        cost=math.ceil(p+shipping)
+        sale=math.ceil(max(cost/(1-(s.margin+s.fee)/100),float(x.get('fixedPrice') or 0))/10)*10
+        return dict(x,cost=cost,sale=sale,stock=None)
     except (KeyError,TypeError,ValueError,OverflowError): return None
 
 class Search(BaseModel):
@@ -128,7 +161,7 @@ def complete(key,result):
     with ledger(True) as (c,ph,table): c.execute(f'UPDATE {table} SET state={ph},result={ph} WHERE key={ph}',('registered',json.dumps(result,ensure_ascii=False),key))
 
 def photo(url):
-    u=urlparse(url); hosts={h.strip().lower() for h in os.getenv('OWNERCLAN_IMAGE_HOSTS','').split(',') if h.strip()}
+    u=urlparse(url); hosts={'cdn.ownerclan.com'} | {h.strip().lower() for h in os.getenv('OWNERCLAN_IMAGE_HOSTS','').split(',') if h.strip()}
     if u.scheme!='https' or u.hostname not in hosts or u.username or u.password or u.port not in (None,443): raise HTTPException(400,'OWNERCLAN_IMAGE_HOSTS에 공급사 사진 도메인 등록 필요')
     try:
         with requests.get(url,stream=True,timeout=(5,15),allow_redirects=False) as im:
@@ -180,26 +213,30 @@ def make_router(commerce_token,commerce):
         if not target: return {'items':[],'scanned':0,'more':False,'reserved':len(used),'remaining':0}
         t=token()
         search_fields='key name price fixedPrice shippingFee status adultOnly returnable openmarketSellable images(size: large) options { price quantity optionAttributes { name value } } category { fullName } production origin'
-        args=f'first: {s.scan_limit}, minPrice: {s.minimum}, maxPrice: {s.maximum}, search: {json.dumps(s.keyword,ensure_ascii=False)}'
+        args=f'first: {s.scan_limit}, status: available, minPrice: {s.minimum}, maxPrice: {s.maximum}, search: {json.dumps(s.keyword,ensure_ascii=False)}'
         d=gql('query { allItems('+args+') { pageInfo { hasNextPage endCursor } edges { node { '+search_fields+' } } } }',t)['allItems']
         found={}; inspected=[]
         for e in d['edges'][:s.scan_limit]:
-            raw=e['node']; x=eligible(raw,s.minimum,s.maximum,s.margin,s.fee)
+            raw=normalize_images(e['node']); x=eligible(raw,s.minimum,s.maximum,s.margin,s.fee)
             reasons=[]
             opts=raw.get('options') or []
-            if raw.get('status')!='available': reasons.append('판매 상태 확인')
+            if str(raw.get('status')).strip().lower()!='available': reasons.append({'discontinued':'단종','soldout':'품절'}.get(raw.get('status'),'판매 상태: '+str(raw.get('status'))))
             if raw.get('openmarketSellable') is not True: reasons.append('오픈마켓 판매 불가/미확인')
             if raw.get('adultOnly') is not False: reasons.append('성인 제한/미확인')
             if raw.get('returnable') is not True: reasons.append('반품 불가/미확인')
             if len(opts)!=1 or (opts and opts[0].get('optionAttributes')): reasons.append('옵션 상품')
-            if not opts or any(not isinstance(o.get('quantity'),(int,float)) or o['quantity']<10 for o in opts): reasons.append('재고 부족/미확인')
+            if not opts or any(not str(o.get('quantity','')).isdigit() or int(o['quantity'])<1 for o in opts): reasons.append('재고 원본: '+str([o.get('quantity') for o in opts]))
             if not raw.get('images'): reasons.append('사진 없음')
             if raw.get('key') in used: reasons.append('기등록/등록 시도')
             if not x and not reasons: reasons.append('가격·배송비·판매가 정책 또는 데이터 검증 실패')
-            if x and raw['key'] not in used: found[raw['key']]=x
-            inspected.append(dict(x or raw,eligible=bool(x and raw['key'] not in used),reasons=reasons))
-        rows=sorted(found.values(),key=lambda x:(x['cost'],x['key']))[:target]
-        return {'items':rows,'catalog':inspected,'scanned':len(inspected),'more':d['pageInfo']['hasNextPage'],'reserved':len(used),'remaining':max(0,100-len(used)),'warning':'','requested':s.limit,'partial':False,'image_hosts':sorted({urlparse(x['images'][0]).hostname for x in rows if urlparse(x['images'][0]).hostname})}
+            rec=recommendation(raw,s)
+            if not rec: reasons.append('가격·판매 조건 불일치')
+            ready=bool(x and rec and raw['key'] not in used)
+            entry=dict(x or rec or raw,eligible=ready,reasons=reasons)
+            if rec and raw['key'] not in used: found[raw['key']]=entry
+            inspected.append(entry)
+        rows=sorted(found.values(),key=lambda x:(not x['eligible'],x['cost'],x['key']))[:target]
+        return {'items':rows,'catalog':inspected,'scanned':len(inspected),'more':d['pageInfo']['hasNextPage'],'reserved':len(used),'remaining':max(0,100-len(used)),'warning':'','requested':s.limit,'partial':False,'image_hosts':sorted({urlparse(x['images'][0]).hostname for x in rows if x.get('images') and urlparse(x['images'][0]).hostname})}
     @r.post('/naver/status')
     def naver_status():
         data=naver('POST','/v1/products/search',json={'page':1,'size':1})
