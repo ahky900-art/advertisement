@@ -1,4 +1,5 @@
 """Ownerclan sourcing and explicitly approved Smart Store batch publishing."""
+import threading
 import os, json, math, sqlite3, secrets, html, time, io, base64, re
 from contextlib import contextmanager
 from PIL import Image, ImageOps, ImageDraw, ImageFont
@@ -34,15 +35,33 @@ def token():
     if not isinstance(t,str) or not t: raise HTTPException(502,'JWT 응답 형식 확인 필요')
     return t
 
+_gql_lock=threading.Lock()
+_next_call=0.0
+
 def gql(q,t):
+    global _next_call
+    with _gql_lock:
+        wait=_next_call-time.monotonic()
+        if wait>0:
+            raise HTTPException(429,f"오너클랜 호출 제한: {math.ceil(wait)}초 후 다시 시도하세요.")
+        try:
+            return _gql(q,t)
+        except HTTPException as e:
+            if e.status_code==429: _next_call=time.monotonic()+60
+            raise
+
+def _gql(q,t):
     try:
-        d=checked(requests.post('https://api.ownerclan.com/v1/graphql',json={'query':q},headers={'Authorization':'Bearer '+t},timeout=(10,30)))
+        resp=requests.post('https://api.ownerclan.com/v1/graphql',json={'query':q},headers={'Authorization':'Bearer '+t},timeout=(10,30))
+        if resp.status_code==429: raise HTTPException(429,'오너클랜 호출 제한: 60초 후 다시 시도하세요.')
+        d=checked(resp)
     except requests.exceptions.Timeout:
         raise HTTPException(504,'오너클랜 응답 시간 초과 (30초). 검색 범위를 좁혀 다시 시도하세요.')
     except requests.exceptions.RequestException:
         raise HTTPException(502,'오너클랜 API 연결 오류')
     except ValueError:
         raise HTTPException(502,'오너클랜 응답 형식 오류')
+    if d.get('errors') and 'too many requests' in str(d['errors']).lower(): raise HTTPException(429,'오너클랜 호출 제한: 60초 후 다시 시도하세요.')
     if d.get('errors'): raise HTTPException(502,'오너클랜 GraphQL 오류: '+str(d['errors'][0].get('message',''))[:250])
     if not isinstance(d.get('data'),dict): raise HTTPException(502,'오너클랜 상품 데이터 없음')
     return d['data']
@@ -159,23 +178,28 @@ def make_router(commerce_token,commerce):
         used=used_keys()
         target=min(s.limit,max(0,100-len(used)))
         if not target: return {'items':[],'scanned':0,'more':False,'reserved':len(used),'remaining':0}
-        t=token(); cursor=None; found={}; scanned=0; more=False; warning=''
+        t=token()
         search_fields='key name price fixedPrice shippingFee status adultOnly returnable openmarketSellable images(size: large) options { price quantity optionAttributes { name value } } category { fullName } production origin'
-        for _ in range(math.ceil(s.scan_limit/10)):
-            args=f'first: {min(10,s.scan_limit-scanned)}, minPrice: {s.minimum}, maxPrice: {s.maximum}, search: {json.dumps(s.keyword,ensure_ascii=False)}'
-            if cursor: args+=', after: '+json.dumps(cursor)
-            try:
-                d=gql('query { allItems('+args+') { pageInfo { hasNextPage endCursor } edges { node { '+search_fields+' } } } }',t)['allItems']
-            except HTTPException as exc:
-                if not scanned: raise
-                warning=str(exc.detail); more=True; break
-            for e in d['edges']:
-                scanned+=1; x=eligible(e['node'],s.minimum,s.maximum,s.margin,s.fee)
-                if x and x['key'] not in used and int(x['options'][0]['quantity'])>=10: found[x['key']]=x
-            more=d['pageInfo']['hasNextPage']; cursor=d['pageInfo']['endCursor']
-            if not more or not cursor or scanned>=s.scan_limit: break
-        rows=sorted((x for k,x in found.items() if k not in used),key=lambda x:(x['cost'],x['key']))[:target]
-        return {'items':rows,'scanned':scanned,'more':more,'reserved':len(used),'remaining':max(0,100-len(used)),'warning':warning,'requested':s.limit,'partial':bool(warning), 'image_hosts':sorted({urlparse(x['images'][0]).hostname for x in rows if urlparse(x['images'][0]).hostname})}
+        args=f'first: {s.scan_limit}, minPrice: {s.minimum}, maxPrice: {s.maximum}, search: {json.dumps(s.keyword,ensure_ascii=False)}'
+        d=gql('query { allItems('+args+') { pageInfo { hasNextPage endCursor } edges { node { '+search_fields+' } } } }',t)['allItems']
+        found={}; inspected=[]
+        for e in d['edges'][:s.scan_limit]:
+            raw=e['node']; x=eligible(raw,s.minimum,s.maximum,s.margin,s.fee)
+            reasons=[]
+            opts=raw.get('options') or []
+            if raw.get('status')!='available': reasons.append('판매 상태 확인')
+            if raw.get('openmarketSellable') is not True: reasons.append('오픈마켓 판매 불가/미확인')
+            if raw.get('adultOnly') is not False: reasons.append('성인 제한/미확인')
+            if raw.get('returnable') is not True: reasons.append('반품 불가/미확인')
+            if len(opts)!=1 or (opts and opts[0].get('optionAttributes')): reasons.append('옵션 상품')
+            if not opts or any(not isinstance(o.get('quantity'),(int,float)) or o['quantity']<10 for o in opts): reasons.append('재고 부족/미확인')
+            if not raw.get('images'): reasons.append('사진 없음')
+            if raw.get('key') in used: reasons.append('기등록/등록 시도')
+            if not x and not reasons: reasons.append('가격·배송비·판매가 정책 또는 데이터 검증 실패')
+            if x and raw['key'] not in used: found[raw['key']]=x
+            inspected.append(dict(x or raw,eligible=bool(x and raw['key'] not in used),reasons=reasons))
+        rows=sorted(found.values(),key=lambda x:(x['cost'],x['key']))[:target]
+        return {'items':rows,'catalog':inspected,'scanned':len(inspected),'more':d['pageInfo']['hasNextPage'],'reserved':len(used),'remaining':max(0,100-len(used)),'warning':'','requested':s.limit,'partial':False,'image_hosts':sorted({urlparse(x['images'][0]).hostname for x in rows if urlparse(x['images'][0]).hostname})}
     @r.post('/naver/status')
     def naver_status():
         data=naver('POST','/v1/products/search',json={'page':1,'size':1})

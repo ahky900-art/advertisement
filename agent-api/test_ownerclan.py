@@ -20,11 +20,18 @@ class OfflineTests(unittest.TestCase):
         self.client=TestClient(self.app)
         self.token=patch.object(oc,'token',return_value='fake');self.token.start();self.addCleanup(self.token.stop)
     def test_search_ranks_all_30(self):
-        pages=[[item(i,5000-i*100) for i in range(n*10,(n+1)*10)] for n in range(3)]
+        pages=[[item(i,5000-i*100) for i in range(30)]]
         payloads=[{'allItems':{'edges':[{'node':x} for x in page],'pageInfo':{'hasNextPage':True,'endCursor':str(n)}}} for n,page in enumerate(pages)]
         with patch.object(oc,'gql',side_effect=payloads) as g:
             res=self.client.post('/ownerclan/search',json=SETTINGS)
-        self.assertEqual(res.status_code,200,res.text);d=res.json();self.assertEqual(d['scanned'],30);self.assertEqual(g.call_count,3);self.assertEqual([x['key'] for x in d['items']],['W000029','W000028','W000027'])
+        self.assertEqual(res.status_code,200,res.text);d=res.json();self.assertEqual(d['scanned'],30);self.assertEqual(g.call_count,1);self.assertEqual(len(d['catalog']),30);self.assertEqual([x['key'] for x in d['items']],['W000029','W000028','W000027'])
+    def test_excluded_visible(self):
+        x=item(1); x['options'][0]['quantity']=2
+        with patch.object(oc,'gql',return_value={'allItems':{'edges':[{'node':x}],'pageInfo':{'hasNextPage':False}}}):
+            d=self.client.post('/ownerclan/search',json=SETTINGS).json()
+        self.assertEqual(d['items'],[])
+        self.assertFalse(d['catalog'][0]['eligible'])
+        self.assertIn('재고 부족/미확인',d['catalog'][0]['reasons'])
     def test_ledger_and_cap(self):
         oc.reserve('W1');self.assertIn('W1',oc.used_keys());
         with self.assertRaises(oc.HTTPException):oc.reserve('W1')
@@ -49,6 +56,16 @@ class OfflineTests(unittest.TestCase):
         with patch.dict(os.environ,{'OWNERCLAN_ENABLE_WRITES':'0'}):
             r=self.client.post('/ownerclan/publish',json=dict(key='W1',settings=SETTINGS,approved=True,expected_cost=1,expected_sale=2,metadata={}))
         self.assertEqual(r.status_code,403)
+    def test_rate_limit(self):
+        class Resp:
+            status_code=200
+            ok=True
+            def json(self):return {'errors':[{'message':'Too many requests.'}]}
+        with patch.object(oc,'_next_call',0),patch.object(oc.requests,'post',return_value=Resp(),create=True) as post:
+            for _ in range(2):
+                with self.assertRaises(oc.HTTPException) as e:oc.gql('q','t')
+                self.assertEqual(e.exception.status_code,429)
+            self.assertEqual(post.call_count,1)
     def test_timeout(self):
         with patch.object(oc.requests,'post',side_effect=oc.requests.Timeout):
             with self.assertRaises(oc.HTTPException) as e:oc.gql('q','t')
