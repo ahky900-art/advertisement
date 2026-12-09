@@ -958,7 +958,7 @@ def create_product_publish_draft(req: ProductPublishDraftInput, authorization: s
         "salePrice":origin.get("salePrice"),
         "stockQuantity":origin.get("stockQuantity"),
         "deliveryInfo":origin.get("deliveryInfo"),
-        "productInfoProvidedNotice":origin.get("productInfoProvidedNotice"),
+        "detailAttribute":origin.get("detailAttribute"),
         "detailContent":origin.get("detailContent")
     }
     missing = [k for k,v in required.items() if v is None or v == "" or v == {}]
