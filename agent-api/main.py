@@ -910,9 +910,10 @@ def execute_instagram_post(payload):
     return {"media_id":media_id,"container_id":container_id,"permalink":permalink,"media_type":payload["media_type"]}
 
 @app.get("/agent/publishing/status")
-def publishing_status(authorization: str = Header(default="")):
-    require_publish_token(authorization)
+def publishing_status():
+    # 상태 조회는 토큰 없이 허용하되, 비밀값 자체는 절대 반환하지 않습니다.
     return {
+        "ai_configured":llm_configured(),
         "naver_commerce_configured":commerce_configured(),
         "instagram_configured":bool(os.getenv("META_IG_USER_ID") and os.getenv("META_ACCESS_TOKEN") and os.getenv("META_GRAPH_API_VERSION")),
         "database_configured":bool(os.getenv("DATABASE_URL")),
