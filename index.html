@@ -28,6 +28,7 @@
 <button data-page="products"><span class="navicon"><svg viewBox="0 0 24 24"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/></svg></span><span>상품 분석</span></button>
 <button data-page="ads"><span class="navicon"><svg viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="m7 14 4-4 3 2 5-7"/></svg></span><span>광고 분석</span></button>
 <button data-page="references"><span class="navicon"><svg viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5z"/><path d="M14 3v5h5M8 12h8M8 16h8"/></svg></span><span>참조사항</span></button>
+<button data-page="publishing"><span class="navicon">🚀</span><span>상품 등록·SNS 게시</span></button>
 <button data-page="automation"><span class="navicon"><svg viewBox="0 0 24 24"><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="m19 16 .8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/></svg></span><span>콘텐츠 자동화</span></button>
 <button data-page="competitors"><span class="navicon"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.5"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M15 15c3.3-.4 6 1.7 6 5"/></svg></span><span>인스타그램 경쟁사 분석</span></button>
 <button data-page="instagram"><span class="navicon"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><path d="M17.5 6.5h.01"/></svg></span><span>인스타그램</span></button>
@@ -238,11 +239,49 @@
 <div class="card"><div class="card-head"><h2>콘텐츠 결과물 등록</h2><span class="pill">Flow 제작 후 업로드</span></div><p class="sub">파일은 현재 브라우저에서 임시 미리보기로 표시됩니다. 서버에 영구 저장되지는 않습니다.</p>
 <input id="contentUploadFiles" type="file" accept="image/*,video/*" multiple onchange="previewContentFiles(event)" style="max-width:100%;padding:10px;border:1px dashed var(--line);border-radius:9px;background:#f8faff;width:100%">
 <div id="contentPreviewGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px;margin-top:12px"><div class="content-tile"><p>아직 등록된 콘텐츠가 없습니다.</p></div></div></div></section>
+<section class="page" id="publishing">
+<div class="page-title"><div><h1>상품 등록 · SNS 자동 게시</h1><div class="sub">AI 초안 작성 → 판매자 검토·승인 → 실제 외부 API 실행. 승인 전에는 외부 채널에 게시되지 않습니다.</div></div><span class="pill">승인 필수</span></div>
+<div class="notice"><b>실행 전 설정 필요</b> · 실행 토큰은 이 브라우저 탭에서만 사용합니다. Render 환경변수와 Meta 앱 권한을 설정한 뒤 상태 확인을 누르세요. 상품 정보제공고시·원산지·중량·보관·배송·재고는 판매자가 검증해야 합니다.</div>
+<div class="card">
+ <div class="card-head"><h2>① 실행 권한 및 연동 상태</h2><button class="action" id="publishCheckStatus">연결 상태 확인</button></div>
+ <label class="sub" for="publishActionToken">실행 토큰 (Render의 AGENT_ACTION_TOKEN과 동일)</label>
+ <input id="publishActionToken" type="password" autocomplete="off" placeholder="토큰 입력 — 저장하지 않습니다" style="width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;margin:7px 0 10px">
+ <div id="publishIntegrationStatus" class="notice">실행 토큰을 입력하고 연결 상태를 확인하세요.</div>
+</div>
+<div class="two-col" style="margin-top:10px">
+ <div class="card">
+  <div class="card-head"><h2>② 스마트스토어 상품 초안</h2><span class="pill">네이버 커머스 API</span></div>
+  <p class="sub">네이버 상품 등록 스키마(JSON)를 입력합니다. 이미지 URL은 네이버 이미지 업로드 후 반환된 HTTPS 주소여야 합니다.</p>
+  <label class="sub" for="publishProductPayload">상품 등록 데이터 · originProduct + smartstoreChannelProduct</label>
+  <textarea id="publishProductPayload" rows="12" spellcheck="false" placeholder='{"originProduct":{"leafCategoryId":"판매자 확인 카테고리","name":"상품명","images":{"representativeImage":{"url":"https://..."}},"salePrice":30000,"stockQuantity":20,"deliveryInfo":{},"detailAttribute":{}},"smartstoreChannelProduct":{}}' style="width:100%;margin-top:6px;padding:10px;border:1px solid var(--line);border-radius:8px;font:11px/1.5 ui-monospace,monospace"></textarea>
+  <label class="sub" for="publishProductFacts">검증된 상품 사실 (원산지·중량·구성·보관 등)</label>
+  <textarea id="publishProductFacts" rows="5" placeholder="판매자가 확인한 사실만 입력하세요. 확인되지 않은 정보는 비워 두세요." style="width:100%;margin-top:6px;padding:10px;border:1px solid var(--line);border-radius:8px"></textarea>
+  <button class="action" id="publishCreateProductDraft" style="margin-top:10px">AI 상품명·상세설명 초안 생성</button>
+ </div>
+ <div class="card">
+  <div class="card-head"><h2>③ Instagram 게시 초안</h2><span class="pill">Meta Graph API</span></div>
+  <label class="sub" for="publishMediaType">게시 유형</label>
+  <select id="publishMediaType" style="width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;margin:6px 0 10px"><option value="REELS">릴스 영상</option><option value="IMAGE">이미지 게시물</option></select>
+  <label class="sub" for="publishMediaUrl">공개 HTTPS 미디어 URL</label>
+  <input id="publishMediaUrl" type="url" placeholder="https://공개-접근-가능한-영상-또는-이미지-주소" style="width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;margin:6px 0 10px">
+  <label class="sub" for="publishSocialBrief">콘텐츠 주제·목표</label>
+  <textarea id="publishSocialBrief" rows="3" placeholder="예: 구룡포 과메기 10미 야채세트 구성과 먹는 법 소개" style="width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;margin:6px 0 10px"></textarea>
+  <label class="sub" for="publishSocialFacts">게시물에 사용할 검증 사실</label>
+  <textarea id="publishSocialFacts" rows="3" placeholder="가격, 구성, 배송, 원산지 등 게시물에 넣어도 되는 확인된 사실" style="width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;margin:6px 0 10px"></textarea>
+  <button class="action" id="publishCreateSocialDraft">AI SNS 캡션 초안 생성</button>
+  <p class="sub">Instagram은 공개 HTTPS 미디어 주소를 직접 가져갑니다. 현재 브라우저 임시 미리보기 파일은 게시에 사용할 수 없습니다.</p>
+ </div>
+</div>
+<div class="card" style="margin-top:10px">
+ <div class="card-head"><h2>④ 판매자 승인 대기열</h2><div class="filters"><select id="publishDraftStatus" style="padding:7px;border:1px solid var(--line);border-radius:8px"><option value="pending">승인 대기</option><option value="succeeded">실행 완료</option><option value="failed">실행 실패</option><option value="rejected">반려</option><option value="executing">실행 중</option></select><button class="chip" id="publishRefreshDrafts">목록 새로고침</button></div></div>
+ <div id="publishDraftList" class="content-grid" style="grid-template-columns:1fr"><p class="sub">실행 토큰을 입력한 뒤 목록을 불러오세요.</p></div>
+</div>
+</section>
 <section class="page" id="settings"><div class="page-title"><div><h1>API 설정</h1><div class="sub">연결 상태와 데이터 갱신 관리</div></div></div><div class="settings-grid"><div class="card" style="grid-column:1/-1"><h2>네이버 광고 API 서버 주소</h2><p class="sub">대시보드 기본 Render 서버 주소를 고정 사용합니다. 페이지를 새로 열어도 주소가 자동으로 복원됩니다.</p><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><input id="naverApiBaseInput" type="url" readonly aria-label="고정 Render API 서버 주소" style="flex:1;min-width:240px;padding:10px;border:1px solid var(--line);border-radius:8px;background:#f4f7fc;color:#334766"><button class="action" onclick="loadNaverData()">연결 재확인</button></div><p class="sub" id="naverApiBaseStatus">주소 미설정</p></div><div class="card"><h2>Instagram 데이터 상태</h2><p class="sub"><span class="dot"></span>최근 조회 스냅샷 파일 반영</p><p class="sub">계정: semidriedsaury</p><p class="sub">조회일: 2026.11.24 · 최신 게시일: 2026.11.24 · 최근 30일 · 게시물 19건</p><span class="status">스냅샷 로드</span></div><div class="card"><h2>네이버 검색광고 API</h2><p class="sub">Render 백엔드 환경변수로 인증정보를 안전하게 보관합니다.</p><p class="sub" id="naverSettingsEndpoint">서버 주소: 확인 중</p><p class="sub" id="naverSettingsLastCheck">마지막 확인: 아직 조회 전</p><span class="pill" id="naverSettingsState">연결 확인 중</span></div><div class="card"><h2>네이버 스마트스토어 커머스 API</h2><p class="sub">상품 목록 읽기 전용 조회 · 인증정보는 Agent API 서버에서 관리</p><p class="sub" id="smartStoreSettingsInfo">Agent API 상태 확인 중</p><span class="pill" id="smartStoreSettingsState">연결 확인 중</span></div><div class="card"><h2>YouTube Data API</h2><p class="sub">채널·영상·조회 데이터 연동 필요</p><span class="pill">미연결</span></div></div><div class="notice">API 키와 토큰은 브라우저 HTML에 직접 저장하면 안 됩니다. 서버리스 함수 또는 안전한 백엔드 환경변수로 보관해야 합니다.</div></section>
 <div class="footer">과메기 AI 판매대행 · 실제 API 응답과 Instagram 게시물 성과 데이터만 수치로 표시합니다. 연결되지 않은 매출·전환 데이터는 표시하지 않습니다.</div>
 </main></div>
 <script src="instagram-data.js"></script><script>
-const pageNames={home:'통합 대시보드',products:'상품 분석',references:'참조사항',ads:'광고 분석',automation:'콘텐츠 자동화',instagram:'인스타그램',youtube:'유튜브 영상 조사',calendar:'게시 일정',reports:'성과 리포트',settings:'API 설정',contentStudio:'AI 콘텐츠 제작실'};
+const pageNames={publishing:'상품 등록·SNS 게시',home:'통합 대시보드',products:'상품 분석',references:'참조사항',ads:'광고 분석',automation:'콘텐츠 자동화',instagram:'인스타그램',youtube:'유튜브 영상 조사',calendar:'게시 일정',reports:'성과 리포트',settings:'API 설정',contentStudio:'AI 콘텐츠 제작실'};
 function copyContentPrompt(id){const el=document.getElementById(id);if(!el)return;navigator.clipboard.writeText(el.value).then(()=>alert('프롬프트를 복사했습니다.')).catch(()=>{el.select();document.execCommand('copy');alert('프롬프트를 복사했습니다.');});}
 function previewContentFiles(event){const files=Array.from(event.target.files||[]);const grid=document.getElementById('contentPreviewGrid');if(!grid)return;if(!files.length){grid.innerHTML='<div class="content-tile"><p>아직 등록된 콘텐츠가 없습니다.</p></div>';return;}grid.innerHTML=files.map(file=>{const url=URL.createObjectURL(file);const name=String(file.name).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));const media=file.type.startsWith('video/')?'<video controls style="width:100%;border-radius:8px;max-height:220px" src="'+url+'"></video>':'<img alt="'+name+'" src="'+url+'" style="width:100%;aspect-ratio:1/1;object-fit:contain;background:#f4f7fc;border-radius:8px">';return '<div class="content-tile">'+media+'<h3>'+name+'</h3><p>'+((file.size/1024/1024).toFixed(2))+' MB · 브라우저 임시 미리보기</p></div>';}).join('');}
 function openCompetitorPost(n){const list=document.getElementById('competitorPostList');if(list)list.style.display='none';document.querySelectorAll('.competitor-detail').forEach(el=>el.style.display='none');const target=document.getElementById('competitorPost'+n);if(target){if(!target.querySelector('.competitor-back')){const b=document.createElement('button');b.className='chip competitor-back';b.type='button';b.textContent='← 게시글 목록으로';b.onclick=closeCompetitorPost;target.insertBefore(b,target.firstChild);}target.style.display='block';}document.querySelector('main').scrollTop=0;}function closeCompetitorPost(){document.querySelectorAll('.competitor-detail').forEach(el=>el.style.display='none');document.getElementById('competitorPostList').style.display='block';document.querySelector('main').scrollTop=0;}
@@ -557,4 +596,75 @@ const savedApiBase=getNaverApiBase();const apiInput=document.getElementById('nav
 })();
 </script>
 
+
+<script id="publishing-agent-ui">
+(()=>{
+ const $=id=>document.getElementById(id);
+ const api='https://guamegi-ai-sales-agent-api.onrender.com';
+ let actionToken='';
+ const headers=()=>({'Content-Type':'application/json','Authorization':'Bearer '+actionToken,'Accept':'application/json'});
+ async function call(path,opts={}){
+  if(!actionToken)throw new Error('실행 토큰을 먼저 입력하세요.');
+  const r=await fetch(api+path,{...opts,headers:{...headers(),...(opts.headers||{})}});
+  let d={};try{d=await r.json()}catch(_e){}
+  if(!r.ok)throw new Error(d.detail||('HTTP '+r.status));
+  return d;
+ }
+ function notice(message,isError=false){const el=$('publishIntegrationStatus');if(el){el.textContent=message;el.style.borderColor=isError?'#efb4b4':'#ffe4c0';}}
+ function showError(err){notice('오류: '+err.message,true);}
+ function escHtml(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+ async function status(){try{const d=await call('/agent/publishing/status');notice('네이버 커머스 API: '+(d.naver_commerce_configured?'인증정보 확인':'미설정')+' · Instagram Meta API: '+(d.instagram_configured?'인증정보 확인':'미설정')+' · PostgreSQL: '+(d.database_configured?'연결 설정 확인':'미설정')+' · 승인 토큰: 확인됨');}catch(e){showError(e);}}
+ async function refresh(){
+  const box=$('publishDraftList');if(box)box.innerHTML='<p class="sub">목록 조회 중…</p>';
+  try{
+   const state=$('publishDraftStatus')?.value||'pending';
+   const d=await call('/agent/publishing/drafts?status='+encodeURIComponent(state));
+   if(!d.items?.length){box.innerHTML='<p class="sub">해당 상태의 초안이 없습니다.</p>';return;}
+   box.innerHTML=d.items.map(x=>{
+    const payload=x.payload||{}, kind=x.kind==='naver_product'?'스마트스토어 상품':'Instagram 게시물';
+    const title=x.kind==='naver_product'?(payload.naver_payload?.originProduct?.name||'상품 등록 초안'):(payload.caption||'SNS 게시물 초안');
+    const detail=x.status==='succeeded'?JSON.stringify(x.result||{},null,2):x.status==='failed'?JSON.stringify(x.result||{},null,2):'';
+    return '<article class="content-tile"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><b>'+kind+'</b><span class="pill">'+escHtml(x.status)+'</span></div><h3>'+escHtml(title)+'</h3><p class="sub">ID: '+escHtml(x.id)+' · '+escHtml(x.created_at||'')+'</p>'+(x.kind==='instagram'?'<p style="white-space:pre-wrap;line-height:1.6">'+escHtml(payload.caption||'')+'</p>':'<p class="sub">판매자 확인 사실: '+escHtml(JSON.stringify(payload.verified_facts||{}))+'</p>')+(detail?'<pre style="white-space:pre-wrap;overflow-wrap:anywhere;background:#f6f8fc;padding:10px;border-radius:8px;font-size:10px">'+escHtml(detail)+'</pre>':'')+(x.status==='pending'?'<div class="filters" style="margin-top:8px"><button class="action" data-publish-approve="'+escHtml(x.id)+'">검토 완료 · 실제 실행</button><button class="chip" data-publish-reject="'+escHtml(x.id)+'">반려</button></div>':'')+'</article>';
+   }).join('');
+  }catch(e){box.innerHTML='<p class="sub">목록 조회 실패: '+escHtml(e.message)+'</p>';}
+ }
+ $('publishCheckStatus')?.addEventListener('click',()=>{actionToken=$('publishActionToken')?.value.trim()||'';status();});
+ $('publishRefreshDrafts')?.addEventListener('click',()=>{actionToken=$('publishActionToken')?.value.trim()||'';refresh();});
+ $('publishDraftStatus')?.addEventListener('change',()=>{actionToken=$('publishActionToken')?.value.trim()||'';refresh();});
+ $('publishCreateProductDraft')?.addEventListener('click',async()=>{
+  actionToken=$('publishActionToken')?.value.trim()||'';
+  const button=$('publishCreateProductDraft');button.disabled=true;
+  try{
+   const payload=JSON.parse($('publishProductPayload').value);
+   const facts=JSON.parse($('publishProductFacts').value||'{}');
+   const d=await call('/agent/publishing/product-drafts',{method:'POST',body:JSON.stringify({naver_payload:payload,verified_facts:facts})});
+   notice('상품 초안 생성 완료 · '+d.draft_id+' · 승인 대기 상태');
+   $('publishDraftStatus').value='pending';await refresh();
+  }catch(e){showError(e);}finally{button.disabled=false;}
+ });
+ $('publishCreateSocialDraft')?.addEventListener('click',async()=>{
+  actionToken=$('publishActionToken')?.value.trim()||'';
+  const button=$('publishCreateSocialDraft');button.disabled=true;
+  try{
+   const d=await call('/agent/publishing/social-drafts',{method:'POST',body:JSON.stringify({media_type:$('publishMediaType').value,media_url:$('publishMediaUrl').value.trim(),brief:$('publishSocialBrief').value.trim(),verified_facts:$('publishSocialFacts').value.trim()})});
+   notice('SNS 초안 생성 완료 · '+d.draft_id+' · 승인 대기 상태');
+   $('publishDraftStatus').value='pending';await refresh();
+  }catch(e){showError(e);}finally{button.disabled=false;}
+ });
+ $('publishDraftList')?.addEventListener('click',async event=>{
+  const approve=event.target.closest('[data-publish-approve]'),reject=event.target.closest('[data-publish-reject]');
+  if(!approve&&!reject)return;
+  actionToken=$('publishActionToken')?.value.trim()||'';
+  const id=approve?.dataset.publishApprove||reject?.dataset.publishReject;
+  if(approve&&!confirm('판매자가 상품 정보/캡션/미디어를 최종 확인했습니까? 승인하면 실제 외부 채널에 실행됩니다.'))return;
+  if(reject&&!confirm('이 초안을 반려할까요?'))return;
+  (approve||reject).disabled=true;
+  try{
+   const d=await call('/agent/publishing/drafts/'+encodeURIComponent(id)+'/'+(approve?'approve':'reject'),{method:'POST',body:'{}'});
+   notice(approve?'외부 API 실행 결과: '+d.status+' · '+(d.external_id||'외부 ID 확인 필요'):'초안을 반려했습니다.');
+   await refresh();
+  }catch(e){showError(e);(approve||reject).disabled=false;}
+ });
+})();
+</script>
 </body></html>
