@@ -771,10 +771,11 @@ class ApprovalInput(BaseModel):
 
 # --- Approved publishing agents: persistent drafts + explicit execution approval ---
 class ProductCopyInput(BaseModel):
+    # AI 문구 생성은 상품 설명만으로 시작할 수 있게 하고, 미확인 정보는 AI가 만들지 않습니다.
     product_description: str = Field(min_length=5, max_length=5000)
-    verified_facts: str = Field(min_length=1, max_length=8000)
-    sale_price: int = Field(gt=0, le=999999990)
-    stock_quantity: int = Field(ge=0, le=99999999)
+    verified_facts: str = Field(default="", max_length=8000)
+    sale_price: int | None = Field(default=None, gt=0, le=999999990)
+    stock_quantity: int | None = Field(default=None, ge=0, le=99999999)
     target_customer: str = Field(default="과메기를 구매하려는 일반 소비자", max_length=300)
     brand_tone: str = Field(default="정직하고 신뢰감 있는 지역 식품 브랜드", max_length=300)
 
