@@ -1,9 +1,9 @@
-import os, time, base64, json
+import os, time, base64, json, hmac
 from datetime import datetime, timezone
 from uuid import UUID
 import psycopg
 import bcrypt, requests
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Header, File, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -815,6 +815,334 @@ class ApprovalInput(BaseModel):
     action_type: str
     payload: dict
     rationale: str = Field(min_length=1, max_length=3000)
+
+
+# --- Approved publishing agents: persistent drafts + explicit execution approval ---
+class ProductPublishDraftInput(BaseModel):
+    naver_payload: dict
+    verified_facts: dict
+    copy_tone: str = Field(default="신뢰감 있고 명확한 한국 온라인 식품 판매 문체", max_length=300)
+    rationale: str = Field(default="AI 상품 페이지 초안", max_length=1000)
+
+class SocialPublishDraftInput(BaseModel):
+    media_type: str = Field(pattern="^(IMAGE|REELS)$")
+    media_url: str = Field(min_length=12, max_length=2000)
+    brief: str = Field(min_length=1, max_length=3000)
+    verified_facts: str = Field(min_length=1, max_length=8000)
+    rationale: str = Field(default="AI SNS 게시물 초안", max_length=1000)
+
+def require_publish_token(authorization: str = ""):
+    expected = os.getenv("AGENT_ACTION_TOKEN", "").strip()
+    supplied = authorization.removeprefix("Bearer ").strip() if authorization else ""
+    if not expected:
+        raise HTTPException(status_code=503, detail="실행 기능 잠금 상태입니다. Render 환경변수 AGENT_ACTION_TOKEN을 설정해야 합니다.")
+    if not supplied or not hmac.compare_digest(expected, supplied):
+        raise HTTPException(status_code=401, detail="실행 권한 토큰이 올바르지 않습니다.")
+
+def ensure_publish_table(conn):
+    conn.execute("""
+      CREATE TABLE IF NOT EXISTS agent_publish_drafts (
+        id TEXT PRIMARY KEY, kind TEXT NOT NULL, payload JSONB NOT NULL,
+        rationale TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
+        result JSONB, external_id TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        approved_at TIMESTAMPTZ
+      )
+    """)
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_agent_publish_drafts_status ON agent_publish_drafts(status, created_at DESC)")
+
+def save_publish_draft(kind, payload, rationale):
+    import uuid
+    draft_id = "PUB-" + uuid.uuid4().hex[:14].upper()
+    with history_connection() as conn:
+        ensure_publish_table(conn)
+        conn.execute(
+            "INSERT INTO agent_publish_drafts(id,kind,payload,rationale,status) VALUES (%s,%s,%s::jsonb,%s,'pending')",
+            (draft_id, kind, json.dumps(payload, ensure_ascii=False), rationale)
+        )
+    return draft_id
+
+def execute_naver_product(payload):
+    token = commerce_token()
+    origin = payload.get("originProduct") or {}
+    origin["statusType"] = "SALE"
+    payload["originProduct"] = origin
+    response = requests.post(
+        COMMERCE + "/v2/products", json=payload,
+        headers={"Authorization":"Bearer " + token,"Content-Type":"application/json","Accept":"application/json;charset=UTF-8"},
+        timeout=60
+    )
+    try:
+        body = response.json()
+    except Exception:
+        body = {"message":response.text[:500]}
+    if not response.ok:
+        detail = body.get("message") if isinstance(body, dict) else None
+        raise RuntimeError(f"네이버 상품 등록 HTTP {response.status_code}: {detail or str(body)[:700]}")
+    return body
+
+def execute_instagram_post(payload):
+    ig_user_id = os.getenv("META_IG_USER_ID", "").strip()
+    access_token = os.getenv("META_ACCESS_TOKEN", "").strip()
+    api_version = os.getenv("META_GRAPH_API_VERSION", "").strip()
+    graph_base = os.getenv("META_GRAPH_BASE_URL", "https://graph.facebook.com").rstrip("/")
+    if not all((ig_user_id, access_token, api_version)):
+        raise RuntimeError("Instagram 게시 API 설정이 필요합니다: META_IG_USER_ID, META_ACCESS_TOKEN, META_GRAPH_API_VERSION")
+    media_url = payload["media_url"]
+    if not media_url.startswith("https://"):
+        raise RuntimeError("Instagram 게시 미디어는 공개 HTTPS URL이어야 합니다.")
+    base = f"{graph_base}/{api_version}"
+    data = {"caption":payload["caption"],"access_token":access_token}
+    if payload["media_type"] == "REELS":
+        data.update({"media_type":"REELS","video_url":media_url,"share_to_feed":"true"})
+    else:
+        data["image_url"] = media_url
+    container_response = requests.post(f"{base}/{ig_user_id}/media", data=data, timeout=60)
+    try:
+        container_data = container_response.json()
+    except Exception:
+        container_data = {}
+    if not container_response.ok or not container_data.get("id"):
+        err = container_data.get("error",{}) if isinstance(container_data,dict) else {}
+        raise RuntimeError("Instagram 미디어 컨테이너 생성 실패: " + str(err.get("message") or container_data)[:600])
+    container_id = str(container_data["id"])
+    if payload["media_type"] == "REELS":
+        ready = False
+        last_status = ""
+        for _ in range(12):
+            time.sleep(3)
+            status_response = requests.get(
+                f"{base}/{container_id}",
+                params={"fields":"status_code,status","access_token":access_token},
+                timeout=20
+            )
+            status_data = status_response.json() if status_response.ok else {}
+            last_status = str(status_data.get("status_code") or status_data.get("status") or "")
+            if last_status == "FINISHED":
+                ready = True
+                break
+            if last_status in ("ERROR","EXPIRED"):
+                raise RuntimeError("Instagram 릴스 미디어 처리 실패: " + str(status_data)[:500])
+        if not ready:
+            raise RuntimeError("Instagram 릴스 처리 대기 시간 초과. 중복 게시 방지를 위해 자동 재시도하지 않았습니다.")
+    publish_response = requests.post(
+        f"{base}/{ig_user_id}/media_publish",
+        data={"creation_id":container_id,"access_token":access_token},
+        timeout=60
+    )
+    try:
+        publish_data = publish_response.json()
+    except Exception:
+        publish_data = {}
+    if not publish_response.ok or not publish_data.get("id"):
+        err = publish_data.get("error",{}) if isinstance(publish_data,dict) else {}
+        raise RuntimeError("Instagram 게시 실행 실패: " + str(err.get("message") or publish_data)[:600])
+    media_id = str(publish_data["id"])
+    permalink = None
+    try:
+        detail = requests.get(f"{base}/{media_id}",params={"fields":"permalink","access_token":access_token},timeout=20)
+        if detail.ok:
+            permalink = detail.json().get("permalink")
+    except Exception:
+        pass
+    return {"media_id":media_id,"container_id":container_id,"permalink":permalink,"media_type":payload["media_type"]}
+
+@app.get("/agent/publishing/status")
+def publishing_status(authorization: str = Header(default="")):
+    require_publish_token(authorization)
+    return {
+        "naver_commerce_configured":commerce_configured(),
+        "instagram_configured":bool(os.getenv("META_IG_USER_ID") and os.getenv("META_ACCESS_TOKEN") and os.getenv("META_GRAPH_API_VERSION")),
+        "database_configured":bool(os.getenv("DATABASE_URL")),
+        "approval_token_configured":bool(os.getenv("AGENT_ACTION_TOKEN"))
+    }
+
+@app.post("/agent/publishing/naver/images")
+async def upload_naver_product_images(files: list[UploadFile] = File(...), authorization: str = Header(default="")):
+    require_publish_token(authorization)
+    if not commerce_configured():
+        raise HTTPException(status_code=503, detail="네이버 커머스 API 인증정보가 설정되지 않았습니다.")
+    if not files or len(files) > 10:
+        raise HTTPException(status_code=400, detail="상품 이미지는 한 번에 1~10개까지 업로드할 수 있습니다.")
+    token = commerce_token()
+    upload_files = []
+    for file in files:
+        content = await file.read()
+        if not content or len(content) > 10 * 1024 * 1024:
+            raise HTTPException(status_code=400, detail=f"{file.filename}: 이미지가 비어 있거나 10MB를 초과합니다.")
+        content_type = file.content_type or "application/octet-stream"
+        if content_type not in ("image/jpeg","image/png","image/gif","image/bmp"):
+            raise HTTPException(status_code=400, detail=f"{file.filename}: JPG, PNG, GIF, BMP만 업로드할 수 있습니다.")
+        upload_files.append(("imageFiles",(file.filename or "product-image.jpg",content,content_type)))
+    response = requests.post(
+        COMMERCE + "/v1/product-images/upload",
+        headers={"Authorization":"Bearer " + token,"Accept":"application/json;charset=UTF-8"},
+        files=upload_files, timeout=90
+    )
+    try:
+        body = response.json()
+    except Exception:
+        body = {"message":response.text[:500]}
+    if not response.ok:
+        raise HTTPException(status_code=502, detail=f"네이버 이미지 업로드 HTTP {response.status_code}: {str(body)[:700]}")
+    return body
+
+@app.post("/agent/publishing/product-drafts")
+def create_product_publish_draft(req: ProductPublishDraftInput, authorization: str = Header(default="")):
+    require_publish_token(authorization)
+    if not llm_configured():
+        raise HTTPException(status_code=503, detail="AI 모델 API 키와 모델명이 설정되지 않았습니다.")
+    payload = json.loads(json.dumps(req.naver_payload, ensure_ascii=False))
+    origin = payload.get("originProduct")
+    channel = payload.get("smartstoreChannelProduct")
+    if not isinstance(origin, dict) or not isinstance(channel, dict):
+        raise HTTPException(status_code=400, detail="네이버 상품 등록 JSON에는 originProduct와 smartstoreChannelProduct가 모두 필요합니다.")
+    images = origin.get("images") or {}
+    representative = images.get("representativeImage") or {}
+    required = {
+        "leafCategoryId":origin.get("leafCategoryId"),
+        "representativeImage.url":representative.get("url"),
+        "salePrice":origin.get("salePrice"),
+        "stockQuantity":origin.get("stockQuantity"),
+        "deliveryInfo":origin.get("deliveryInfo"),
+        "detailAttribute":origin.get("detailAttribute")
+    }
+    missing = [k for k,v in required.items() if v is None or v == "" or v == {}]
+    if missing:
+        raise HTTPException(status_code=400, detail="상품 필수정보가 부족합니다: " + ", ".join(missing) + ". 카테고리별 상품정보제공고시·배송·원산지 값은 판매자가 확인해야 합니다.")
+    image_url = str(representative.get("url") or "")
+    if not image_url.startswith("https://"):
+        raise HTTPException(status_code=400, detail="대표 이미지는 네이버 상품 이미지 업로드 API가 반환한 HTTPS URL을 사용해야 합니다.")
+    prompt = {
+        "verified_product_facts":req.verified_facts,
+        "current_product_name":origin.get("name",""),
+        "writing_tone":req.copy_tone,
+        "task":"상품명과 상세설명 HTML만 작성한다. 원산지, 원재료, 중량, 보관방법, 소비기한, 인증, 배송, 품질, 효능 등은 제공된 verified_product_facts에 있는 사실만 사용한다. 사실이 없으면 주장하지 않는다. 가격·재고·배송비·법정 고시 정보는 생성하거나 변경하지 않는다. JSON 객체만 반환한다."
+    }
+    try:
+        response = llm_chat_completion(
+            llm_model(),
+            [
+                {"role":"system","content":"한국 스마트스토어 식품 상품페이지 카피라이터. 검증된 사실 외에는 절대 추정하지 않는다. 출력은 JSON 객체 {\"name\":\"상품명\",\"detailContent\":\"HTML 상세설명\"}만 허용한다."},
+                {"role":"user","content":json.dumps(prompt,ensure_ascii=False)}
+            ]
+        )
+        answer = ((response.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+        import re
+        clean = answer.strip()
+        fence = chr(96) * 3
+        if clean.startswith(fence):
+            clean = clean[len(fence):]
+            if clean.lower().startswith("json"):
+                clean = clean[4:]
+            clean = clean.rsplit(fence,1)[0].strip()
+        generated = json.loads(clean)
+        generated_name = str(generated.get("name") or "").strip()
+        generated_detail = str(generated.get("detailContent") or "").strip()
+        if not generated_name or not generated_detail:
+            raise ValueError("AI 상품명 또는 상세설명이 비어 있습니다.")
+        origin["name"] = generated_name[:100]
+        origin["detailContent"] = generated_detail
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail="AI 상품 초안 생성 실패: " + type(exc).__name__) from exc
+    draft_id = save_publish_draft("naver_product", {"naver_payload":payload,"verified_facts":req.verified_facts}, req.rationale)
+    return {"draft_id":draft_id,"status":"pending_approval","generated_name":origin["name"],"generated_detail_content":origin["detailContent"],"naver_payload":payload,"message":"AI가 상품명·상세설명만 작성했습니다. 카테고리·법정 고시·가격·배송·재고는 판매자가 확인한 뒤 승인해야 합니다."}
+
+@app.post("/agent/publishing/social-drafts")
+def create_social_publish_draft(req: SocialPublishDraftInput, authorization: str = Header(default="")):
+    require_publish_token(authorization)
+    if not llm_configured():
+        raise HTTPException(status_code=503, detail="AI 모델 API 키와 모델명이 설정되지 않았습니다.")
+    if not req.media_url.startswith("https://"):
+        raise HTTPException(status_code=400, detail="Instagram 미디어 URL은 공개 HTTPS 주소여야 합니다.")
+    try:
+        response = llm_chat_completion(
+            llm_model(),
+            [
+                {"role":"system","content":"한국 과메기 브랜드의 Instagram 카피라이터. 사용자가 제공한 사실만 사용하고, 확인되지 않은 산지·원산지·효능·재고·배송·가격·후기·품질 주장을 만들지 않는다. 과장 광고를 피하고 짧고 구매 행동이 분명한 한국어 캡션과 관련 해시태그를 작성한다."},
+                {"role":"user","content":json.dumps({"brief":req.brief,"verified_facts":req.verified_facts,"media_type":req.media_type},ensure_ascii=False)}
+            ]
+        )
+        caption = ((response.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+        caption = caption.strip()
+        if not caption:
+            raise ValueError("AI 캡션이 비어 있습니다.")
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail="AI SNS 캡션 생성 실패: " + type(exc).__name__) from exc
+    draft_id = save_publish_draft("instagram", {"media_type":req.media_type,"media_url":req.media_url,"caption":caption,"verified_facts":req.verified_facts}, req.rationale)
+    return {"draft_id":draft_id,"status":"pending_approval","caption":caption,"message":"캡션 초안이 저장되었습니다. 공개 HTTPS 미디어 URL과 문구를 확인한 뒤 승인해야 게시됩니다."}
+
+@app.get("/agent/publishing/drafts")
+def list_publish_drafts(status: str = Query(default="pending"), authorization: str = Header(default="")):
+    require_publish_token(authorization)
+    with history_connection() as conn:
+        ensure_publish_table(conn)
+        rows = conn.execute(
+            "SELECT id,kind,payload,rationale,status,result,external_id,created_at FROM agent_publish_drafts WHERE status=%s ORDER BY created_at DESC LIMIT 50",
+            (status,)
+        ).fetchall()
+    items=[]
+    for row in rows:
+        p=row[2] if isinstance(row[2],dict) else json.loads(row[2])
+        res=row[5] if isinstance(row[5],dict) else (json.loads(row[5]) if row[5] else None)
+        items.append({"id":row[0],"kind":row[1],"payload":p,"rationale":row[3],"status":row[4],"result":res,"external_id":row[6],"created_at":row[7].isoformat() if row[7] else None})
+    return {"items":items,"count":len(items)}
+
+@app.post("/agent/publishing/drafts/{draft_id}/approve")
+def approve_publish_draft(draft_id: str, authorization: str = Header(default="")):
+    require_publish_token(authorization)
+    with history_connection() as conn:
+        ensure_publish_table(conn)
+        row=conn.execute("SELECT kind,payload,status FROM agent_publish_drafts WHERE id=%s",(draft_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="승인 대기 초안을 찾을 수 없습니다.")
+        if row[2] != "pending":
+            raise HTTPException(status_code=409, detail="이 초안은 이미 승인·실행되었거나 처리된 상태입니다. 중복 실행하지 않습니다.")
+        cur=conn.execute(
+            "UPDATE agent_publish_drafts SET status='executing',approved_at=NOW(),updated_at=NOW() WHERE id=%s AND status='pending'",
+            (draft_id,)
+        )
+        if cur.rowcount != 1:
+            raise HTTPException(status_code=409, detail="다른 요청에서 이미 처리 중입니다.")
+    kind=row[0]
+    payload=row[1] if isinstance(row[1],dict) else json.loads(row[1])
+    try:
+        if kind == "naver_product":
+            result=execute_naver_product(payload["naver_payload"])
+            external_id=str(result.get("originProductNo") or result.get("smartstoreChannelProductNo") or "")
+        elif kind == "instagram":
+            result=execute_instagram_post(payload)
+            external_id=str(result.get("media_id") or "")
+        else:
+            raise RuntimeError("지원하지 않는 게시 작업 유형입니다.")
+        with history_connection() as conn:
+            conn.execute(
+                "UPDATE agent_publish_drafts SET status='succeeded',result=%s::jsonb,external_id=%s,updated_at=NOW() WHERE id=%s",
+                (json.dumps(result,ensure_ascii=False),external_id,draft_id)
+            )
+        return {"draft_id":draft_id,"status":"succeeded","kind":kind,"external_id":external_id,"result":result,"execution_performed":True}
+    except Exception as exc:
+        with history_connection() as conn:
+            conn.execute(
+                "UPDATE agent_publish_drafts SET status='failed',result=%s::jsonb,updated_at=NOW() WHERE id=%s",
+                (json.dumps({"error":str(exc)[:1000]},ensure_ascii=False),draft_id)
+            )
+        raise HTTPException(status_code=502, detail="외부 채널 실행 실패: " + str(exc)[:1000]) from exc
+
+@app.post("/agent/publishing/drafts/{draft_id}/reject")
+def reject_publish_draft(draft_id: str, authorization: str = Header(default="")):
+    require_publish_token(authorization)
+    with history_connection() as conn:
+        ensure_publish_table(conn)
+        cur=conn.execute(
+            "UPDATE agent_publish_drafts SET status='rejected',updated_at=NOW() WHERE id=%s AND status='pending'",
+            (draft_id,)
+        )
+    if cur.rowcount != 1:
+        raise HTTPException(status_code=404, detail="대기 중인 초안을 찾을 수 없습니다.")
+    return {"draft_id":draft_id,"status":"rejected","execution_performed":False}
+
 
 @app.post("/agent/sourcing/analyze")
 def sourcing_analyze(req: SourcingInput):
