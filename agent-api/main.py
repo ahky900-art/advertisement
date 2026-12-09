@@ -958,7 +958,7 @@ def create_product_publish_draft(req: ProductPublishDraftInput, authorization: s
         "salePrice":origin.get("salePrice"),
         "stockQuantity":origin.get("stockQuantity"),
         "deliveryInfo":origin.get("deliveryInfo"),
-        "detailAttribute":origin.get("detailAttribute")
+        "productInfoProvidedNotice":origin.get("productInfoProvidedNotice")
     }
     missing = [k for k,v in required.items() if v is None or v == "" or v == {}]
     if missing:
@@ -966,6 +966,8 @@ def create_product_publish_draft(req: ProductPublishDraftInput, authorization: s
     image_url = str(representative.get("url") or "")
     if not image_url.startswith("https://"):
         raise HTTPException(status_code=400, detail="대표 이미지는 네이버 상품 이미지 업로드 API가 반환한 HTTPS URL을 사용해야 합니다.")
+    origin["statusType"] = "SALE"
+    channel["channelProductDisplayStatusType"] = "ON"
     prompt = {
         "verified_product_facts":req.verified_facts,
         "current_product_name":origin.get("name",""),
