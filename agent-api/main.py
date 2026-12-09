@@ -951,7 +951,6 @@ async def upload_naver_product_images(files: list[UploadFile] = File(...), autho
 
 @app.post("/agent/publishing/product-copy")
 def generate_product_copy(req: ProductCopyInput, authorization: str = Header(default="")):
-    require_publish_token(authorization)
     if not llm_configured():
         raise HTTPException(status_code=503, detail="OPENAI_API_KEY와 OPENAI_MODEL 설정을 확인하세요.")
     task = {
