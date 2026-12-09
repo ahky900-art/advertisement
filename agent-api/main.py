@@ -770,6 +770,14 @@ class ApprovalInput(BaseModel):
 
 
 # --- Approved publishing agents: persistent drafts + explicit execution approval ---
+class ProductCopyInput(BaseModel):
+    product_description: str = Field(min_length=5, max_length=5000)
+    verified_facts: str = Field(min_length=1, max_length=8000)
+    sale_price: int = Field(gt=0, le=999999990)
+    stock_quantity: int = Field(ge=0, le=99999999)
+    target_customer: str = Field(default="과메기를 구매하려는 일반 소비자", max_length=300)
+    brand_tone: str = Field(default="정직하고 신뢰감 있는 지역 식품 브랜드", max_length=300)
+
 class ProductPublishDraftInput(BaseModel):
     naver_payload: dict
     verified_facts: dict
@@ -939,6 +947,67 @@ async def upload_naver_product_images(files: list[UploadFile] = File(...), autho
     if not response.ok:
         raise HTTPException(status_code=502, detail=f"네이버 이미지 업로드 HTTP {response.status_code}: {str(body)[:700]}")
     return body
+
+
+@app.post("/agent/publishing/product-copy")
+def generate_product_copy(req: ProductCopyInput, authorization: str = Header(default="")):
+    require_publish_token(authorization)
+    if not llm_configured():
+        raise HTTPException(status_code=503, detail="OPENAI_API_KEY와 OPENAI_MODEL 설정을 확인하세요.")
+    task = {
+        "product_description": req.product_description,
+        "verified_facts_only": req.verified_facts,
+        "sale_price_krw": req.sale_price,
+        "stock_quantity": req.stock_quantity,
+        "target_customer": req.target_customer,
+        "brand_tone": req.brand_tone,
+        "requirements": [
+            "상품명은 검색 키워드를 자연스럽게 포함하고 과장하지 말 것",
+            "상세페이지는 한국어 HTML로 작성하고 핵심 구성, 구매 포인트, 보관 및 섭취 안내를 읽기 쉽게 구성할 것",
+            "검증된 사실에 없는 원산지, 어획·제조 방식, 중량, 인증, 효능, 신선도, 배송 약속, 할인율은 절대 추가하지 말 것",
+            "가격과 재고는 입력값을 그대로 반영하되 임의로 변경하지 말 것",
+            "이미지 프롬프트 4개를 만들 것: 대표상품 이미지, 상품 구성/패키지 연출, 섭취 장면, 상세페이지 정보형 컷",
+            "이미지 프롬프트에는 실제 상품의 모양과 패키지를 임의로 바꾸지 말라고 명시할 것",
+            "실제 상품 사진이 필요한 컷은 판매자가 촬영한 원본 사진을 참조 이미지로 넣도록 안내할 것",
+            "글자/로고/가격을 AI 이미지 안에 생성하지 말 것. 문구는 상세페이지에서 별도로 조판할 것",
+            "각 이미지 프롬프트는 이미지 생성 도구에 바로 붙여넣을 수 있는 구체적인 한국어 지시문으로 작성할 것"
+        ],
+        "output_schema": {
+            "product_name": "string",
+            "detail_html": "string",
+            "short_description": "string",
+            "seo_keywords": ["string"],
+            "image_prompts": [
+                {"type":"대표 상품 이미지","purpose":"string","prompt":"string","reference_photo_needed":True},
+                {"type":"상품 구성 연출","purpose":"string","prompt":"string","reference_photo_needed":True},
+                {"type":"섭취 장면","purpose":"string","prompt":"string","reference_photo_needed":True},
+                {"type":"상세페이지 정보형 컷","purpose":"string","prompt":"string","reference_photo_needed":False}
+            ],
+            "seller_verification_checklist": ["string"]
+        }
+    }
+    try:
+        response = llm_chat_completion(
+            llm_model(),
+            [
+                {"role":"system","content":"당신은 한국 식품 스마트스토어 전문 상품기획자 겸 상세페이지 카피라이터다. 입력에 없는 사실은 절대 추정하지 않는다. 출력은 지정된 JSON 객체만 반환한다."},
+                {"role":"user","content":json.dumps(task,ensure_ascii=False)}
+            ]
+        )
+        answer = ((response.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+        clean=answer.strip()
+        fence=chr(96)*3
+        if clean.startswith(fence):
+            clean=clean[len(fence):]
+            if clean.lower().startswith("json"):
+                clean=clean[4:]
+            clean=clean.rsplit(fence,1)[0].strip()
+        data=json.loads(clean)
+        if not data.get("product_name") or not data.get("detail_html") or len(data.get("image_prompts") or []) < 3:
+            raise ValueError("AI 결과에 상품 문구 또는 이미지 프롬프트가 누락되었습니다.")
+        return {"status":"copy_ready","product_name":data["product_name"],"detail_html":data["detail_html"],"short_description":data.get("short_description",""),"seo_keywords":data.get("seo_keywords",[]),"image_prompts":data["image_prompts"],"seller_verification_checklist":data.get("seller_verification_checklist",[]),"sale_price":req.sale_price,"stock_quantity":req.stock_quantity,"message":"상품 문구와 이미지 제작 지시문이 생성되었습니다. 이미지 생성 후 네이버 이미지 업로드를 진행해야 실제 상품 등록 초안을 만들 수 있습니다."}
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail="AI 상품 문구 생성 실패: "+str(exc)[:500]) from exc
 
 @app.post("/agent/publishing/product-drafts")
 def create_product_publish_draft(req: ProductPublishDraftInput, authorization: str = Header(default="")):
