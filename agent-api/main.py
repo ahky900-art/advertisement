@@ -18,24 +18,24 @@ class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=8000)
     client_id: UUID
     conversation_id: UUID
-    provider: str = Field(default="openai", pattern="^(openai|gemini)$")
+    provider: str = Field(default="openai", pattern="^openai$")
 
 def llm_key():
-    return os.getenv("POSTECH_API_KEY") or os.getenv("OPENAI_API_KEY")
+    return os.getenv("OPENAI_API_KEY", "").strip()
 
 def llm_model():
-    return os.getenv("POSTECH_MODEL") or os.getenv("OPENAI_MODEL", "")
+    return os.getenv("OPENAI_MODEL", "gpt-4.1-mini").strip()
 
 def llm_chat_completion(model, messages):
     key = llm_key()
     if not key:
-        raise RuntimeError("POSTECH_API_KEY가 설정되지 않았습니다.")
-    base_url = os.getenv("LLM_BASE_URL", "https://genai.postech.ac.kr/agent/openai_compatible/a1/v1").rstrip("/")
+        raise RuntimeError("OPENAI_API_KEY가 설정되지 않았습니다.")
+    base_url = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/")
     response = requests.post(
         base_url + "/chat/completions",
-        headers={"x-api-key": key, "Content-Type": "application/json"},
+        headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"},
         json={"model": model, "messages": messages, "stream": False},
-        timeout=120
+        timeout=60
     )
     response.raise_for_status()
     return response.json()
@@ -592,7 +592,7 @@ def debug_egress_ip():
 
 @app.get("/health")
 def health():
-    return {"status":"ok","service":"ai-sales-agent","version":"0.2.2","timestamp":datetime.now(timezone.utc).isoformat(),"llm_configured":llm_configured(),"llm_providers":{"openai":bool(llm_key() and llm_model()),"gemini":bool(os.getenv("GEMINI_CHAT_API_KEY") or os.getenv("GEMINI_API_KEY"))},"commerce_configured":commerce_configured(),"domeggook_configured":domeggook_configured(),"serpapi_configured":serpapi_configured(),"naver_shopping_insight_configured":naver_api_hub_configured()}
+    return {"status":"ok","service":"ai-sales-agent","version":"0.2.2","timestamp":datetime.now(timezone.utc).isoformat(),"llm_configured":llm_configured(),"llm_providers":{"openai":bool(llm_key() and llm_model())},"commerce_configured":commerce_configured(),"domeggook_configured":domeggook_configured(),"serpapi_configured":serpapi_configured(),"naver_shopping_insight_configured":naver_api_hub_configured()}
 
 @app.get("/data/products")
 def products(size:int=Query(default=10,ge=1)):
@@ -674,67 +674,19 @@ def chat(req:ChatRequest):
                 context["smartStoreProducts"] = {"available":False,"error":type(exc).__name__}
         prompt = "연결 데이터(YouTube API 미사용, 링크 기반 참고만 가능):\\n" + json.dumps(context,ensure_ascii=False,default=str) + "\\n\\n사용자 요청:\\n" + req.message
 
-        if req.provider == "gemini":
-            key = os.getenv("GEMINI_CHAT_API_KEY") or os.getenv("GEMINI_API_KEY")
-            if not key:
-                raise HTTPException(status_code=503, detail="Gemini API 키가 Render에 설정되지 않았습니다. GEMINI_API_KEY 또는 GEMINI_CHAT_API_KEY를 등록하세요.")
-            from google import genai
-            from google.genai import types
-            model = os.getenv("GEMINI_CHAT_MODEL", "gemini-3.8-flash").strip()
-            # Fast-fail policy: cap Gemini wait to 20s; avoid long retries that amplify user-perceived latency.
-            client = genai.Client(api_key=key, http_options=types.HttpOptions(timeout=20000))
-            response = None
-            last_error = None
-            for attempt in range(2):
-                try:
-                    response = client.models.generate_content(
-                        model=model,
-                        contents=prompt,
-                        config=types.GenerateContentConfig(system_instruction=system_instruction)
-                    )
-                    break
-                except Exception as exc:
-                    last_error = exc
-                    message = str(exc)
-                    match = re.search(r"\b(400|401|403|404|408|429|500|502|503|504)\b", message)
-                    status = int(match.group(1)) if match else None
-                    logger.exception("gemini_generate_content_failed attempt=%s model=%s status=%s error=%s", attempt + 1, model, status, message[:1200])
-                    # Retry only rate limiting once; 503/504 are capacity/deadline errors and retrying
-                    # synchronously makes the chat feel stalled. Return a fast, actionable error instead.
-                    if attempt == 0 and status == 429:
-                        time.sleep(0.5)
-                        continue
-                    break
-            if response is None:
-                message = str(last_error or "Gemini 응답이 없습니다.")
-                match = re.search(r"\b(400|401|403|404|408|429|500|502|503|504)\b", message)
-                status = int(match.group(1)) if match else None
-                safe_message = message[:700]
-                if key:
-                    safe_message = safe_message.replace(key, "[REDACTED]")
-                if status in (429,500,502,503,504,408):
-                    raise HTTPException(status_code=503, detail=f"Gemini 일시적 오류(HTTP {status or 'unknown'}): {safe_message}")
-                if status in (401,403):
-                    raise HTTPException(status_code=502, detail=f"Gemini 인증/권한 오류(HTTP {status}): {safe_message}")
-                if status == 404:
-                    raise HTTPException(status_code=502, detail=f"Gemini 모델 또는 API 경로를 찾을 수 없습니다(HTTP 404): {safe_message}")
-                raise HTTPException(status_code=502, detail=f"Gemini 호출 실패: {type(last_error).__name__}: {safe_message}")
-            answer = response.text or ""
-            provider = "gemini"
-        else:
-            key = llm_key()
-            model = llm_model()
-            if not key or not model:
-                raise HTTPException(status_code=503,detail="기존 OpenAI 호환 API의 POSTECH_API_KEY와 POSTECH_MODEL 설정을 확인하세요.")
-            response = llm_chat_completion(
-                model,
-                [
-                    {"role":"system","content":system_instruction},
-                    {"role":"user","content":prompt}
-                ]
-            )
-            answer = ((response.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
-            provider = "openai"
+        key = llm_key()
+        model = llm_model()
+        if not key:
+            raise HTTPException(status_code=503, detail="Render 환경변수 OPENAI_API_KEY를 설정해야 합니다.")
+        response = llm_chat_completion(
+            model,
+            [
+                {"role":"system","content":system_instruction},
+                {"role":"user","content":prompt}
+            ]
+        )
+        answer = ((response.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+        provider = "openai"
 
         if not answer.strip():
             raise HTTPException(status_code=502, detail="AI 모델이 빈 답변을 반환했습니다. 모델 응답 및 안전 필터 상태를 확인하세요.")
@@ -750,7 +702,7 @@ def chat(req:ChatRequest):
     except Exception as exc:
         logger.exception("agent_chat_unhandled_error provider=%s model=%s error=%s", req.provider, model, str(exc)[:1200])
         safe_message = str(exc)[:700]
-        for secret_name in ("GEMINI_CHAT_API_KEY","GEMINI_API_KEY","POSTECH_API_KEY","OPENAI_API_KEY"):
+        for secret_name in ("OPENAI_API_KEY","AGENT_ACTION_TOKEN","META_ACCESS_TOKEN"):
             secret = os.getenv(secret_name)
             if secret:
                 safe_message = safe_message.replace(secret, "[REDACTED]")
@@ -1397,7 +1349,7 @@ def cs_draft(req: CSDraftInput):
     key = llm_key()
     model = llm_model()
     if not key or not model:
-        raise HTTPException(status_code=503, detail="POSTECH_API_KEY와 POSTECH_MODEL을 Render에 설정해야 합니다.")
+        raise HTTPException(status_code=503, detail="OPENAI_API_KEY와 OPENAI_MODEL을 Render에 설정해야 합니다.")
     try:
         prompt = {"channel":req.channel,"customer_message":req.customer_message,"verified_product_facts":req.product_facts,"approved_guides":req.approved_guides}
         response = llm_chat_completion(
