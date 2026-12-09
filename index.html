@@ -544,12 +544,12 @@ const savedApiBase=getNaverApiBase();const apiInput=document.getElementById('nav
     <div id="guamegi-copilot-messages" role="log" aria-live="polite">
       <div class="guamegi-copilot-msg bot">안녕하세요! 과메기 AI Copilot입니다. 상품 가격, 원가, 경쟁사 조사, 광고 및 콘텐츠 전략에 대해 질문해 주세요.</div>
     </div>
-    <div style="padding:8px 11px 0;background:#fff"><select id="guamegi-copilot-provider" aria-label="AI 모델 선택" style="width:100%;border:1px solid #dce5f2;border-radius:8px;padding:7px 9px;background:#fff;color:#253550;font-size:11px"><option value="gemini">Gemini</option><option value="openai">OpenAI</option></select></div>
+    <div style="padding:8px 11px 0;background:#fff"><select id="guamegi-copilot-provider" aria-label="AI 모델 선택" style="width:100%;border:1px solid #dce5f2;border-radius:8px;padding:7px 9px;background:#fff;color:#253550;font-size:11px"><option value="openai" selected>OpenAI</option></select></div>
     <form id="guamegi-copilot-form">
       <textarea id="guamegi-copilot-input" rows="1" placeholder="질문을 입력하세요..." aria-label="AI에게 질문"></textarea>
       <button id="guamegi-copilot-send" type="submit">전송</button>
     </form>
-    <div class="guamegi-copilot-foot">AI 응답은 검토용 제안입니다. 외부 채널 변경은 자동 실행하지 않습니다.</div>
+    <div class="guamegi-copilot-foot">AI 응답은 검토용 제안입니다. 상품 등록·SNS 게시 실행은 별도 승인 화면에서 판매자가 승인해야 합니다.</div>
   </section>
   <button id="guamegi-copilot-toggle" type="button" aria-label="AI Copilot 열기" aria-expanded="false" title="AI Copilot">✦</button>
 </div>
