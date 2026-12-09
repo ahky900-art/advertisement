@@ -968,6 +968,7 @@ def create_product_publish_draft(req: ProductPublishDraftInput, authorization: s
         raise HTTPException(status_code=400, detail="대표 이미지는 네이버 상품 이미지 업로드 API가 반환한 HTTPS URL을 사용해야 합니다.")
     origin["statusType"] = "SALE"
     channel["channelProductDisplayStatusType"] = "ON"
+    channel["naverShoppingRegistration"] = bool(channel.get("naverShoppingRegistration", False))
     prompt = {
         "verified_product_facts":req.verified_facts,
         "current_product_name":origin.get("name",""),
