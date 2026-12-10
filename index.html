@@ -643,4 +643,5 @@ const savedApiBase=getNaverApiBase();const apiInput=document.getElementById('nav
  $('publishDraftList')?.addEventListener('click',async ev=>{const a=ev.target.closest('[data-approve]'),r=ev.target.closest('[data-reject]');if(!a&&!r)return;actionToken=$('publishActionToken').value.trim();const id=a?.dataset.approve||r?.dataset.reject;if(a&&!confirm('상품/게시물 정보와 이미지를 최종 확인했습니까? 승인하면 외부 API가 실행됩니다.'))return;if(r&&!confirm('초안을 반려할까요?'))return;try{const d=await call('/agent/publishing/drafts/'+encodeURIComponent(id)+'/'+(a?'approve':'reject'),{method:'POST',body:'{}'});notice(a?'외부 API 실행 상태: '+d.status:'초안을 반려했습니다.');await refresh();}catch(e){fail(e);}});
 })();
 </script>
+<!-- frontend publish refresh: product groups + daily Instagram batch UI -->
 </body></html>
