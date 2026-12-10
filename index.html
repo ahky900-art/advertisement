@@ -249,6 +249,7 @@
 </div>
 <div class="card" style="margin-top:10px">
  <div class="card-head"><h2>② 상품 정보 입력 — JSON 불필요</h2><span class="pill">자연어 입력</span></div>
+ <label class="sub" for="publishProductGroup">상품군 선택</label><select id="publishProductGroup" style="width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;margin:6px 0 10px"><option>과메기</option><option>과메기 야채세트</option><option>과메기 도시락</option><option>스낵류</option><option>크리스피롤</option><option>견과류</option><option>커피류</option><option>건어물·건조수산물</option><option>기타</option></select>
  <label class="sub" for="publishProductDescription">어떤 상품인가요? (자유롭게 설명)</label>
  <textarea id="publishProductDescription" rows="3" placeholder="예: 과메기 10미 야채세트. 과메기와 야채, 초장 등이 포함된 구성으로 가정용으로 판매할 상품입니다." style="width:100%;margin-top:6px;padding:10px;border:1px solid var(--line);border-radius:8px"></textarea>
  <label class="sub" for="publishProductFacts">확인된 상품 사실만 입력 (필수)</label>
@@ -261,9 +262,10 @@
  <button class="action" id="publishGenerateProductCopy" style="margin-top:12px">AI 상품 문구 + 이미지 제작 지시문 생성</button>
  <div id="publishProductCopyResult" style="margin-top:12px"></div>
 </div>
+<div class="card" style="margin-top:10px"><div class="card-head"><h2>③ Instagram 콘텐츠 자동 생성 — 일 최대 100개</h2><span class="pill">초안 자동 생성</span></div><p class="sub">상품군별 Instagram 캡션, 릴스 대본, 이미지 제작 프롬프트, 해시태그를 묶음 생성합니다. 10개 단위로 처리하며 하루 최대 100개입니다. 생성만 하며 자동 게시하지 않습니다.</p><div class="two-col"><div><label class="sub" for="publishBatchCount">생성 수량</label><select id="publishBatchCount" style="width:100%;padding:10px;border:1px solid var(--line);border-radius:8px"><option value="10">10개</option><option value="20">20개</option><option value="30">30개</option><option value="50">50개</option><option value="100">100개</option></select></div><div><label class="sub">오늘의 생성량</label><div id="publishQuota" class="notice">사용량 확인 중…</div></div></div><button class="action" id="publishGenerateSocialBatch" style="margin-top:10px">선택 수량 콘텐츠 자동 생성</button><div id="publishBatchProgress" class="sub" style="margin-top:8px"></div><div id="publishBatchResults" style="margin-top:10px"></div></div>
 <div class="two-col" style="margin-top:10px">
  <div class="card">
-  <div class="card-head"><h2>③ 상품 등록용 이미지</h2><span class="pill">수동 이미지 생성</span></div>
+  <div class="card-head"><h2>④ 상품 등록용 이미지</h2><span class="pill">수동 이미지 생성</span></div>
   <p class="sub">AI가 생성한 프롬프트를 복사해 이미지 생성 도구에 붙여넣으세요. 실제 상품의 대표 사진은 직접 촬영한 원본 사진을 참조 이미지로 사용하는 것을 권장합니다.</p>
   <div id="publishImagePromptList"><p class="sub">먼저 ②에서 AI 상품 문구를 생성하세요.</p></div>
   <label class="sub" for="publishRepresentativeImageUrl">대표 이미지 공개 HTTPS 주소 (이미지 업로드 후)</label>
@@ -272,7 +274,7 @@
   <textarea id="publishDetailImageUrls" rows="2" placeholder="https://..." style="width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;margin:6px 0"></textarea>
  </div>
  <div class="card">
-  <div class="card-head"><h2>④ Instagram 게시 초안</h2><span class="pill">Meta Graph API</span></div>
+  <div class="card-head"><h2>⑤ Instagram 게시 초안</h2><span class="pill">Meta Graph API</span></div>
   <label class="sub" for="publishMediaType">게시 유형</label>
   <select id="publishMediaType" style="width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;margin:6px 0 10px"><option value="REELS">릴스 영상</option><option value="IMAGE">이미지 게시물</option></select>
   <label class="sub" for="publishMediaUrl">공개 HTTPS 미디어 URL</label>
@@ -286,7 +288,7 @@
  </div>
 </div>
 <div class="card" style="margin-top:10px">
- <div class="card-head"><h2>⑤ 판매자 승인 대기열</h2><div class="filters"><select id="publishDraftStatus" style="padding:7px;border:1px solid var(--line);border-radius:8px"><option value="pending">승인 대기</option><option value="succeeded">실행 완료</option><option value="failed">실행 실패</option><option value="rejected">반려</option><option value="executing">실행 중</option></select><button class="chip" id="publishRefreshDrafts">목록 새로고침</button></div></div>
+ <div class="card-head"><h2>⑥ 판매자 승인 대기열</h2><div class="filters"><select id="publishDraftStatus" style="padding:7px;border:1px solid var(--line);border-radius:8px"><option value="pending">승인 대기</option><option value="succeeded">실행 완료</option><option value="failed">실행 실패</option><option value="rejected">반려</option><option value="executing">실행 중</option></select><button class="chip" id="publishRefreshDrafts">목록 새로고침</button></div></div>
  <div id="publishDraftList" class="content-grid" style="grid-template-columns:1fr"><p class="sub">판매자 인증 기능 연결 후 승인 대기열을 사용할 수 있습니다.</p></div>
 </div>
 </section>
@@ -633,6 +635,11 @@ const savedApiBase=getNaverApiBase();const apiInput=document.getElementById('nav
  $('publishCreateSocialDraft')?.addEventListener('click',async()=>{actionToken=$('publishActionToken').value.trim();const b=$('publishCreateSocialDraft');b.disabled=true;try{const d=await call('/agent/publishing/social-drafts',{method:'POST',body:JSON.stringify({media_type:$('publishMediaType').value,media_url:$('publishMediaUrl').value.trim(),brief:$('publishSocialBrief').value.trim(),verified_facts:$('publishSocialFacts').value.trim()})});notice('SNS 초안 생성 완료 · '+d.draft_id);$('publishDraftStatus').value='pending';await refresh();}catch(e){fail(e);}finally{b.disabled=false;}});
  $('publishRefreshDrafts')?.addEventListener('click',()=>{actionToken=$('publishActionToken').value.trim();refresh();});
  $('publishDraftStatus')?.addEventListener('change',()=>{actionToken=$('publishActionToken').value.trim();refresh();});
+
+ async function loadPublishQuota(){try{const q=await call('/agent/publishing/content-quota',{authRequired:false});$('publishQuota').textContent='오늘 '+q.generated_today+' / '+q.daily_limit+'개 · 남은 '+q.remaining+'개';$('publishGenerateSocialBatch').disabled=q.remaining<=0;}catch(e){$('publishQuota').textContent='조회 실패: '+e.message;}}
+ function renderSocialBatch(items){$('publishBatchResults').innerHTML=items.map((x,i)=>'<article class="content-tile" style="margin:8px 0"><b>'+esc((i+1)+'. '+(x.content_angle||'콘텐츠 아이디어'))+'</b><p><b>훅</b><br>'+esc(x.hook||'')+'</p><p><b>캡션</b><br><span style="white-space:pre-wrap">'+esc(x.caption||'')+'</span></p><p><b>릴스 대본</b><br><span style="white-space:pre-wrap">'+esc(x.reel_script||'')+'</span></p><p><b>이미지 프롬프트</b><br><span style="white-space:pre-wrap">'+esc(x.image_prompt||'')+'</span></p><p>'+esc((x.hashtags||[]).join(' '))+'</p><button class="chip" data-copy-caption="'+i+'">캡션 복사</button> <button class="chip" data-copy-image="'+i+'">이미지 프롬프트 복사</button></article>').join('');$('publishBatchResults').querySelectorAll('[data-copy-caption]').forEach(b=>b.addEventListener('click',()=>navigator.clipboard.writeText(items[Number(b.dataset.copyCaption)].caption||'')));$('publishBatchResults').querySelectorAll('[data-copy-image]').forEach(b=>b.addEventListener('click',()=>navigator.clipboard.writeText(items[Number(b.dataset.copyImage)].image_prompt||'')));}
+ $('publishGenerateSocialBatch')?.addEventListener('click',async()=>{const count=Number($('publishBatchCount').value),desc=$('publishProductDescription').value.trim();if(desc.length<5){notice('상품 설명을 5자 이상 입력하세요.',true);return;}if(!confirm('Instagram 콘텐츠 '+count+'개를 생성할까요? 자동 게시되지는 않습니다.'))return;const b=$('publishGenerateSocialBatch');b.disabled=true;$('publishBatchResults').innerHTML='';let all=[];try{for(let offset=0;offset<count;offset+=10){const n=Math.min(10,count-offset);$('publishBatchProgress').textContent='생성 중 '+(offset+1)+'~'+(offset+n)+' / '+count;const d=await call('/agent/publishing/social-content-batch',{authRequired:false,method:'POST',body:JSON.stringify({product_group:$('publishProductGroup').value,product_description:desc,verified_facts:$('publishProductFacts').value.trim(),target_customer:$('publishTargetCustomer').value.trim(),count:n})});all=all.concat(d.items||[]);renderSocialBatch(all);$('publishQuota').textContent='오늘 '+d.generated_today+' / 100개 · 남은 '+d.remaining+'개';}$('publishBatchProgress').textContent='완료: '+all.length+'개 생성. 검토 후 사용하세요.';notice(all.length+'개 Instagram 콘텐츠 초안 생성 완료.');}catch(e){$('publishBatchProgress').textContent='중단: '+all.length+'개 생성됨. '+e.message;renderSocialBatch(all);fail(e);}finally{b.disabled=false;loadPublishQuota();}});
+ loadPublishQuota();
  $('publishDraftList')?.addEventListener('click',async ev=>{const a=ev.target.closest('[data-approve]'),r=ev.target.closest('[data-reject]');if(!a&&!r)return;actionToken=$('publishActionToken').value.trim();const id=a?.dataset.approve||r?.dataset.reject;if(a&&!confirm('상품/게시물 정보와 이미지를 최종 확인했습니까? 승인하면 외부 API가 실행됩니다.'))return;if(r&&!confirm('초안을 반려할까요?'))return;try{const d=await call('/agent/publishing/drafts/'+encodeURIComponent(id)+'/'+(a?'approve':'reject'),{method:'POST',body:'{}'});notice(a?'외부 API 실행 상태: '+d.status:'초안을 반려했습니다.');await refresh();}catch(e){fail(e);}});
 })();
 </script>
