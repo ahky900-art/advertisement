@@ -26,20 +26,20 @@ def llm_provider():
 def llm_key():
     provider = llm_provider()
     if provider == "gemini":
-        return os.getenv("GEMINI_API_KEY", "").strip()
+        return (os.getenv("GEMINI_API_KEY", "") or os.getenv("GEMINI_CHAT_API_KEY", "")).strip()
     return os.getenv("OPENAI_API_KEY", "").strip()
 
 def llm_model():
     provider = llm_provider()
     if provider == "gemini":
-        return os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
+        return (os.getenv("GEMINI_MODEL", "") or os.getenv("GEMINI_CHAT_MODEL", "") or "gemini-2.5-flash").strip()
     return os.getenv("OPENAI_MODEL", "gpt-4.1-mini").strip()
 
 def llm_chat_completion(model, messages):
     provider = llm_provider()
     key = llm_key()
     if not key:
-        raise RuntimeError(("GEMINI_API_KEY" if provider == "gemini" else "OPENAI_API_KEY") + "가 Render 환경변수에 설정되지 않았습니다.")
+        raise RuntimeError(("GEMINI_API_KEY 또는 GEMINI_CHAT_API_KEY" if provider == "gemini" else "OPENAI_API_KEY") + "가 Render 환경변수에 설정되지 않았습니다.")
     if provider == "gemini":
         system_text = "\\n".join(str(m.get("content") or "") for m in messages if m.get("role") == "system")
         user_text = "\\n\\n".join(str(m.get("content") or "") for m in messages if m.get("role") != "system")
@@ -745,7 +745,7 @@ def chat(req:ChatRequest):
     except Exception as exc:
         logger.exception("agent_chat_unhandled_error provider=%s model=%s error=%s", req.provider, model, str(exc)[:1200])
         safe_message = str(exc)[:700]
-        for secret_name in ("OPENAI_API_KEY","GEMINI_API_KEY","AGENT_ACTION_TOKEN","META_ACCESS_TOKEN"):
+        for secret_name in ("OPENAI_API_KEY","GEMINI_API_KEY","GEMINI_CHAT_API_KEY","AGENT_ACTION_TOKEN","META_ACCESS_TOKEN"):
             secret = os.getenv(secret_name)
             if secret:
                 safe_message = safe_message.replace(secret, "[REDACTED]")
