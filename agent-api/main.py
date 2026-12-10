@@ -779,6 +779,13 @@ class ProductCopyInput(BaseModel):
     target_customer: str = Field(default="과메기를 구매하려는 일반 소비자", max_length=300)
     brand_tone: str = Field(default="정직하고 신뢰감 있는 지역 식품 브랜드", max_length=300)
 
+class SocialContentBatchInput(BaseModel):
+    product_group: str = Field(min_length=1, max_length=80)
+    product_description: str = Field(min_length=5, max_length=3000)
+    verified_facts: str = Field(default="", max_length=5000)
+    target_customer: str = Field(default="일반 소비자", max_length=200)
+    count: int = Field(default=10, ge=1, le=10)
+
 class ProductPublishDraftInput(BaseModel):
     naver_payload: dict
     verified_facts: dict
@@ -950,6 +957,106 @@ async def upload_naver_product_images(files: list[UploadFile] = File(...), autho
         raise HTTPException(status_code=502, detail=f"네이버 이미지 업로드 HTTP {response.status_code}: {str(body)[:700]}")
     return body
 
+
+@app.get("/agent/publishing/content-quota")
+def publishing_content_quota():
+    if not os.getenv("DATABASE_URL"):
+        return {"daily_limit":100,"generated_today":0,"remaining":100,"database_configured":False}
+    with history_connection() as conn:
+        conn.execute("""
+          CREATE TABLE IF NOT EXISTS agent_content_generation_usage (
+            usage_date DATE PRIMARY KEY,
+            generated_count INTEGER NOT NULL DEFAULT 0,
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+          )
+        """)
+        row=conn.execute("SELECT generated_count FROM agent_content_generation_usage WHERE usage_date=CURRENT_DATE").fetchone()
+    used=int(row[0]) if row else 0
+    return {"daily_limit":100,"generated_today":used,"remaining":max(0,100-used),"database_configured":True}
+
+@app.post("/agent/publishing/social-content-batch")
+def generate_social_content_batch(req: SocialContentBatchInput):
+    if not llm_configured():
+        raise HTTPException(status_code=503, detail="OPENAI_API_KEY와 OPENAI_MODEL 설정을 확인하세요.")
+    if not os.getenv("DATABASE_URL"):
+        raise HTTPException(status_code=503, detail="일일 100개 생성량을 관리하려면 Render에 DATABASE_URL이 필요합니다.")
+    # DB에서 원자적으로 생성량을 예약해 동시 요청으로 일일 한도를 넘지 않게 합니다.
+    with history_connection() as conn:
+        conn.execute("""
+          CREATE TABLE IF NOT EXISTS agent_content_generation_usage (
+            usage_date DATE PRIMARY KEY,
+            generated_count INTEGER NOT NULL DEFAULT 0,
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+          )
+        """)
+        reserved=conn.execute("""
+          INSERT INTO agent_content_generation_usage(usage_date,generated_count)
+          VALUES(CURRENT_DATE,%s)
+          ON CONFLICT (usage_date) DO UPDATE
+          SET generated_count=agent_content_generation_usage.generated_count + EXCLUDED.generated_count,
+              updated_at=NOW()
+          WHERE agent_content_generation_usage.generated_count + EXCLUDED.generated_count <= 100
+          RETURNING generated_count
+        """,(req.count,)).fetchone()
+    if not reserved:
+        raise HTTPException(status_code=429, detail="오늘의 AI 콘텐츠 생성 한도 100개를 모두 사용했습니다.")
+    try:
+        task={
+          "product_group":req.product_group,
+          "product_description":req.product_description,
+          "verified_facts_only":req.verified_facts,
+          "target_customer":req.target_customer,
+          "number_of_distinct_content_ideas":req.count,
+          "requirements":[
+            "각 항목은 서로 다른 후킹 문구, 콘텐츠 각도, CTA를 사용해 중복을 피한다.",
+            "Instagram 캡션, 짧은 릴스 영상 구성(첫 3초 훅/장면/마무리), 이미지 생성 프롬프트를 각각 작성한다.",
+            "검증 사실에 없는 원산지, 중량, 인증, 효능, 후기, 품질, 배송 약속, 할인 등을 절대 만들어내지 않는다.",
+            "확인되지 않은 정보는 생략하거나 일반적인 표현으로 작성한다.",
+            "과장·허위·의학적 효능 표현을 피하고 한국어로 자연스럽게 작성한다.",
+            "각 항목에 content_angle, hook, caption, reel_script, image_prompt, hashtags를 포함한다."
+          ],
+          "output_schema":{"items":[{"content_angle":"string","hook":"string","caption":"string","reel_script":"string","image_prompt":"string","hashtags":["string"]}]}
+        }
+        response=llm_chat_completion(
+          llm_model(),
+          [
+            {"role":"system","content":"당신은 한국 식품 브랜드의 인스타그램 콘텐츠 디렉터다. 사용자가 제공한 사실만 사용한다. JSON 객체만 반환하며 items 배열에 요청 수만큼 서로 다른 콘텐츠를 생성한다."},
+            {"role":"user","content":json.dumps(task,ensure_ascii=False)}
+          ]
+        )
+        answer=((response.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+        clean=answer.strip()
+        fence=chr(96)*3
+        if clean.startswith(fence):
+            clean=clean[len(fence):]
+            if clean.lower().startswith("json"): clean=clean[4:]
+            clean=clean.rsplit(fence,1)[0].strip()
+        data=json.loads(clean)
+        items=data.get("items") or []
+        if len(items)!=req.count:
+            raise ValueError(f"요청 {req.count}개 중 AI가 {len(items)}개를 반환했습니다.")
+        import uuid
+        batch_id="SOC-"+uuid.uuid4().hex[:12].upper()
+        with history_connection() as conn:
+            conn.execute("""
+              CREATE TABLE IF NOT EXISTS agent_generated_social_content (
+                id BIGSERIAL PRIMARY KEY, batch_id TEXT NOT NULL, product_group TEXT NOT NULL,
+                content JSONB NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+              )
+            """)
+            for item in items:
+                conn.execute(
+                  "INSERT INTO agent_generated_social_content(batch_id,product_group,content) VALUES (%s,%s,%s::jsonb)",
+                  (batch_id,req.product_group,json.dumps(item,ensure_ascii=False))
+                )
+        return {"status":"generated","batch_id":batch_id,"product_group":req.product_group,
+                "items":items,"generated_this_batch":len(items),"generated_today":int(reserved[0]),
+                "daily_limit":100,"remaining":max(0,100-int(reserved[0]))}
+    except Exception as exc:
+        with history_connection() as conn:
+            conn.execute("UPDATE agent_content_generation_usage SET generated_count=GREATEST(0,generated_count-%s),updated_at=NOW() WHERE usage_date=CURRENT_DATE",(req.count,))
+        if isinstance(exc,HTTPException): raise
+        raise HTTPException(status_code=502,detail="Instagram 콘텐츠 일괄 생성 실패: "+str(exc)[:400]) from exc
 
 @app.post("/agent/publishing/product-copy")
 def generate_product_copy(req: ProductCopyInput, authorization: str = Header(default="")):
