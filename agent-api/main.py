@@ -772,6 +772,7 @@ class ApprovalInput(BaseModel):
 # --- Approved publishing agents: persistent drafts + explicit execution approval ---
 class ProductCopyInput(BaseModel):
     # AI 문구 생성은 상품 설명만으로 시작할 수 있게 하고, 미확인 정보는 AI가 만들지 않습니다.
+    product_group: str = Field(default="기타", max_length=80)
     product_description: str = Field(min_length=5, max_length=5000)
     verified_facts: str = Field(default="", max_length=8000)
     sale_price: int | None = Field(default=None, gt=0, le=999999990)
@@ -1063,6 +1064,7 @@ def generate_product_copy(req: ProductCopyInput, authorization: str = Header(def
     if not llm_configured():
         raise HTTPException(status_code=503, detail="OPENAI_API_KEY와 OPENAI_MODEL 설정을 확인하세요.")
     task = {
+        "product_group": req.product_group,
         "product_description": req.product_description,
         "verified_facts_only": req.verified_facts,
         "sale_price_krw": req.sale_price,
