@@ -31,14 +31,41 @@ def llm_chat_completion(model, messages):
     if not key:
         raise RuntimeError("OPENAI_API_KEY가 설정되지 않았습니다.")
     base_url = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/")
-    response = requests.post(
-        base_url + "/chat/completions",
-        headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"},
-        json={"model": model, "messages": messages, "stream": False},
-        timeout=60
-    )
-    response.raise_for_status()
-    return response.json()
+    headers = {"Authorization": "Bearer " + key, "Content-Type": "application/json"}
+    payload = {"model": model, "messages": messages, "stream": False}
+    last_response = None
+    for attempt in range(4):
+        response = requests.post(
+            base_url + "/chat/completions",
+            headers=headers,
+            json=payload,
+            timeout=90
+        )
+        if response.status_code == 429:
+            last_response = response
+            try:
+                err = (response.json() or {}).get("error") or {}
+            except Exception:
+                err = {}
+            code = str(err.get("code") or err.get("type") or "").lower()
+            message = str(err.get("message") or "")
+            # Billing/quota exhaustion is not transient; retrying only wastes time.
+            if code in ("insufficient_quota", "billing_hard_limit_reached") or "quota" in message.lower() or "billing" in message.lower():
+                raise RuntimeError("OPENAI_QUOTA_EXCEEDED: OpenAI API 사용 한도 또는 결제 한도에 도달했습니다. OpenAI Platform의 Billing과 Usage 한도를 확인하세요.")
+            if attempt < 3:
+                retry_after = response.headers.get("Retry-After")
+                try:
+                    wait_seconds = min(20, max(1, float(retry_after))) if retry_after else (2 ** attempt)
+                except (TypeError, ValueError):
+                    wait_seconds = 2 ** attempt
+                time.sleep(wait_seconds)
+                continue
+            raise RuntimeError("OPENAI_RATE_LIMIT: OpenAI API 요청 한도 초과(429)입니다. 잠시 후 다시 시도하거나 OpenAI Platform의 Limits에서 RPM/TPM 한도를 확인하세요. 원문: " + message[:180])
+        response.raise_for_status()
+        return response.json()
+    if last_response is not None:
+        raise RuntimeError("OPENAI_RATE_LIMIT: OpenAI API 요청 한도 초과(429)입니다.")
+    raise RuntimeError("OpenAI API 요청을 완료하지 못했습니다.")
 
 def llm_configured():
     return bool(llm_key() and llm_model())
@@ -1057,7 +1084,12 @@ def generate_social_content_batch(req: SocialContentBatchInput):
         with history_connection() as conn:
             conn.execute("UPDATE agent_content_generation_usage SET generated_count=GREATEST(0,generated_count-%s),updated_at=NOW() WHERE usage_date=CURRENT_DATE",(req.count,))
         if isinstance(exc,HTTPException): raise
-        raise HTTPException(status_code=502,detail="Instagram 콘텐츠 일괄 생성 실패: "+str(exc)[:400]) from exc
+        error_text=str(exc)
+        if "OPENAI_QUOTA_EXCEEDED" in error_text:
+            raise HTTPException(status_code=503,detail="OpenAI API 결제/사용 한도 초과입니다. OpenAI Platform의 Billing 및 Usage limits를 확인한 뒤 다시 실행하세요.") from exc
+        if "OPENAI_RATE_LIMIT" in error_text:
+            raise HTTPException(status_code=429,detail="OpenAI API 요청이 일시적으로 몰렸습니다. 자동 재시도를 했지만 아직 제한 중입니다. 1~2분 후 생성 수량을 10개보다 적게 선택해 다시 시도하세요.") from exc
+        raise HTTPException(status_code=502,detail="Instagram 콘텐츠 일괄 생성 실패: "+error_text[:400]) from exc
 
 @app.post("/agent/publishing/product-copy")
 def generate_product_copy(req: ProductCopyInput, authorization: str = Header(default="")):
