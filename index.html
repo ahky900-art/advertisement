@@ -621,7 +621,7 @@ const savedApiBase=getNaverApiBase();const apiInput=document.getElementById('nav
  function notice(m,err=false){const e=$('publishIntegrationStatus');if(e){e.textContent=m;e.style.borderColor=err?'#efb4b4':'#ffe4c0';}}
  function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
  function fail(e){notice('오류: '+e.message,true);}
- async function status(){try{const d=await call('/agent/publishing/status',{authRequired:false});notice('상품 문구 AI: '+(d.ai_configured?'연결':'미설정')+' · 네이버 API: '+(d.naver_commerce_configured?'인증정보 확인':'미설정')+' · Instagram: '+(d.instagram_configured?'인증정보 확인':'미설정')+' · DB: '+(d.database_configured?'설정 확인':'미설정')+');}catch(e){fail(e);}}
+ async function status(){try{const d=await call('/agent/publishing/status',{authRequired:false});notice('상품 문구 AI: '+(d.ai_configured?'연결':'미설정')+' · 네이버 API: '+(d.naver_commerce_configured?'인증정보 확인':'미설정')+' · Instagram: '+(d.instagram_configured?'인증정보 확인':'미설정')+' · DB: '+(d.database_configured?'설정 확인':'미설정'));}catch(e){fail(e);}}
  function renderCopy(d){
   generatedCopy=d;
   $('publishProductCopyResult').innerHTML='<div class="notice"><b>AI 상품명</b><p>'+esc(d.product_name)+'</p><b>검색 키워드</b><p>'+esc((d.seo_keywords||[]).join(', '))+'</p><b>짧은 소개</b><p>'+esc(d.short_description)+'</p><b>상세페이지 문구</b><div style="white-space:pre-wrap;max-height:260px;overflow:auto;background:#fff;padding:10px;border-radius:8px">'+esc(d.detail_html.replace(/<[^>]*>/g,' ').replace(/&nbsp;/g,' '))+'</div><button class="chip" id="publishCopyDetailHtml" style="margin-top:8px">상세페이지 HTML 복사</button></div>';
