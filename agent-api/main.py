@@ -18,58 +18,74 @@ class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=8000)
     client_id: UUID
     conversation_id: UUID
-    provider: str = Field(default="openai", pattern="^openai$")
+    provider: str = Field(default="gemini", pattern="^(gemini|openai)$")
+
+def llm_provider():
+    return os.getenv("AI_PROVIDER", "gemini").strip().lower()
 
 def llm_key():
+    provider = llm_provider()
+    if provider == "gemini":
+        return os.getenv("GEMINI_API_KEY", "").strip()
     return os.getenv("OPENAI_API_KEY", "").strip()
 
 def llm_model():
+    provider = llm_provider()
+    if provider == "gemini":
+        return os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
     return os.getenv("OPENAI_MODEL", "gpt-4.1-mini").strip()
 
 def llm_chat_completion(model, messages):
+    provider = llm_provider()
     key = llm_key()
     if not key:
-        raise RuntimeError("OPENAI_API_KEY가 설정되지 않았습니다.")
+        raise RuntimeError(("GEMINI_API_KEY" if provider == "gemini" else "OPENAI_API_KEY") + "가 Render 환경변수에 설정되지 않았습니다.")
+    if provider == "gemini":
+        system_text = "\\n".join(str(m.get("content") or "") for m in messages if m.get("role") == "system")
+        user_text = "\\n\\n".join(str(m.get("content") or "") for m in messages if m.get("role") != "system")
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+        payload = {"contents":[{"role":"user","parts":[{"text":user_text}]}],"generationConfig":{"temperature":0.7}}
+        if system_text:
+            payload["systemInstruction"] = {"parts":[{"text":system_text}]}
+        last_message = ""
+        for attempt in range(4):
+            response = requests.post(url, params={"key":key}, json=payload, timeout=90)
+            if response.status_code == 429:
+                try:
+                    err = response.json().get("error", {})
+                    last_message = str(err.get("message") or response.text[:300])
+                except Exception:
+                    last_message = response.text[:300]
+                if attempt < 3:
+                    time.sleep(min(20, 2 ** attempt))
+                    continue
+                raise RuntimeError("GEMINI_QUOTA_EXCEEDED: Gemini 무료 API 요청 한도 또는 분당 제한에 도달했습니다. 잠시 후 재시도하거나 Google AI Studio의 사용량/한도를 확인하세요. " + last_message[:220])
+            if not response.ok:
+                try:
+                    detail = response.json().get("error", {}).get("message") or response.text[:300]
+                except Exception:
+                    detail = response.text[:300]
+                raise RuntimeError(f"GEMINI_API_ERROR HTTP {response.status_code}: {detail[:350]}")
+            data = response.json()
+            candidates = data.get("candidates") or []
+            parts = ((candidates[0].get("content") or {}).get("parts") or []) if candidates else []
+            answer = "\\n".join(str(p.get("text") or "") for p in parts if isinstance(p, dict)).strip()
+            if not answer:
+                raise RuntimeError("Gemini가 빈 답변을 반환했습니다. 안전 필터 또는 모델 응답 상태를 확인하세요.")
+            # Normalize to the OpenAI-compatible shape used by existing workflows.
+            return {"choices":[{"message":{"content":answer}}],"model":model,"provider":"gemini"}
+        raise RuntimeError("GEMINI_QUOTA_EXCEEDED: Gemini API 요청 한도 초과")
     base_url = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/")
     headers = {"Authorization": "Bearer " + key, "Content-Type": "application/json"}
     payload = {"model": model, "messages": messages, "stream": False}
-    last_response = None
-    for attempt in range(4):
-        response = requests.post(
-            base_url + "/chat/completions",
-            headers=headers,
-            json=payload,
-            timeout=90
-        )
-        if response.status_code == 429:
-            last_response = response
-            try:
-                err = (response.json() or {}).get("error") or {}
-            except Exception:
-                err = {}
-            code = str(err.get("code") or err.get("type") or "").lower()
-            message = str(err.get("message") or "")
-            # Billing/quota exhaustion is not transient; retrying only wastes time.
-            if code in ("insufficient_quota", "billing_hard_limit_reached") or "quota" in message.lower() or "billing" in message.lower():
-                raise RuntimeError("OPENAI_QUOTA_EXCEEDED: OpenAI API 사용 한도 또는 결제 한도에 도달했습니다. OpenAI Platform의 Billing과 Usage 한도를 확인하세요.")
-            if attempt < 3:
-                retry_after = response.headers.get("Retry-After")
-                try:
-                    wait_seconds = min(20, max(1, float(retry_after))) if retry_after else (2 ** attempt)
-                except (TypeError, ValueError):
-                    wait_seconds = 2 ** attempt
-                time.sleep(wait_seconds)
-                continue
-            raise RuntimeError("OPENAI_RATE_LIMIT: OpenAI API 요청 한도 초과(429)입니다. 잠시 후 다시 시도하거나 OpenAI Platform의 Limits에서 RPM/TPM 한도를 확인하세요. 원문: " + message[:180])
-        response.raise_for_status()
-        return response.json()
-    if last_response is not None:
-        raise RuntimeError("OPENAI_RATE_LIMIT: OpenAI API 요청 한도 초과(429)입니다.")
-    raise RuntimeError("OpenAI API 요청을 완료하지 못했습니다.")
+    response = requests.post(base_url + "/chat/completions", headers=headers, json=payload, timeout=90)
+    if response.status_code == 429:
+        raise RuntimeError("OPENAI_QUOTA_EXCEEDED: OpenAI API 요청/결제 한도 초과")
+    response.raise_for_status()
+    return response.json()
 
 def llm_configured():
     return bool(llm_key() and llm_model())
-
 def history_connection():
     dsn = os.getenv("DATABASE_URL")
     if not dsn:
@@ -704,7 +720,7 @@ def chat(req:ChatRequest):
         key = llm_key()
         model = llm_model()
         if not key:
-            raise HTTPException(status_code=503, detail="Render 환경변수 OPENAI_API_KEY를 설정해야 합니다.")
+            raise HTTPException(status_code=503, detail="Render 환경변수 GEMINI_API_KEY를 설정해야 합니다.")
         response = llm_chat_completion(
             model,
             [
@@ -713,7 +729,7 @@ def chat(req:ChatRequest):
             ]
         )
         answer = ((response.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
-        provider = "openai"
+        provider = llm_provider()
 
         if not answer.strip():
             raise HTTPException(status_code=502, detail="AI 모델이 빈 답변을 반환했습니다. 모델 응답 및 안전 필터 상태를 확인하세요.")
@@ -729,7 +745,7 @@ def chat(req:ChatRequest):
     except Exception as exc:
         logger.exception("agent_chat_unhandled_error provider=%s model=%s error=%s", req.provider, model, str(exc)[:1200])
         safe_message = str(exc)[:700]
-        for secret_name in ("OPENAI_API_KEY","AGENT_ACTION_TOKEN","META_ACCESS_TOKEN"):
+        for secret_name in ("OPENAI_API_KEY","GEMINI_API_KEY","AGENT_ACTION_TOKEN","META_ACCESS_TOKEN"):
             secret = os.getenv(secret_name)
             if secret:
                 safe_message = safe_message.replace(secret, "[REDACTED]")
@@ -1005,7 +1021,7 @@ def publishing_content_quota():
 @app.post("/agent/publishing/social-content-batch")
 def generate_social_content_batch(req: SocialContentBatchInput):
     if not llm_configured():
-        raise HTTPException(status_code=503, detail="OPENAI_API_KEY와 OPENAI_MODEL 설정을 확인하세요.")
+        raise HTTPException(status_code=503, detail="Render의 GEMINI_API_KEY와 GEMINI_MODEL 설정을 확인하세요.")
     if not os.getenv("DATABASE_URL"):
         raise HTTPException(status_code=503, detail="일일 100개 생성량을 관리하려면 Render에 DATABASE_URL이 필요합니다.")
     # DB에서 원자적으로 생성량을 예약해 동시 요청으로 일일 한도를 넘지 않게 합니다.
@@ -1085,8 +1101,8 @@ def generate_social_content_batch(req: SocialContentBatchInput):
             conn.execute("UPDATE agent_content_generation_usage SET generated_count=GREATEST(0,generated_count-%s),updated_at=NOW() WHERE usage_date=CURRENT_DATE",(req.count,))
         if isinstance(exc,HTTPException): raise
         error_text=str(exc)
-        if "OPENAI_QUOTA_EXCEEDED" in error_text:
-            raise HTTPException(status_code=503,detail="OpenAI API 결제/사용 한도 초과입니다. OpenAI Platform의 Billing 및 Usage limits를 확인한 뒤 다시 실행하세요.") from exc
+        if "GEMINI_QUOTA_EXCEEDED" in error_text or "OPENAI_QUOTA_EXCEEDED" in error_text:
+            raise HTTPException(status_code=503,detail="선택된 AI API의 무료 요청 한도 또는 사용량 제한에 도달했습니다. 잠시 후 재시도하고 Google AI Studio의 사용량을 확인하세요.") from exc
         if "OPENAI_RATE_LIMIT" in error_text:
             raise HTTPException(status_code=429,detail="OpenAI API 요청이 일시적으로 몰렸습니다. 자동 재시도를 했지만 아직 제한 중입니다. 1~2분 후 생성 수량을 10개보다 적게 선택해 다시 시도하세요.") from exc
         raise HTTPException(status_code=502,detail="Instagram 콘텐츠 일괄 생성 실패: "+error_text[:400]) from exc
@@ -1563,7 +1579,7 @@ def cs_draft(req: CSDraftInput):
     key = llm_key()
     model = llm_model()
     if not key or not model:
-        raise HTTPException(status_code=503, detail="OPENAI_API_KEY와 OPENAI_MODEL을 Render에 설정해야 합니다.")
+        raise HTTPException(status_code=503, detail="Render의 GEMINI_API_KEY와 GEMINI_MODEL 설정을 확인하세요.")
     try:
         prompt = {"channel":req.channel,"customer_message":req.customer_message,"verified_product_facts":req.product_facts,"approved_guides":req.approved_guides}
         response = llm_chat_completion(
