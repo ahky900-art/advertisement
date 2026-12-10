@@ -21,18 +21,23 @@ class ChatRequest(BaseModel):
     provider: str = Field(default="gemini", pattern="^(gemini|openai)$")
 
 def llm_provider():
+    # Gemini credentials take precedence for generation, even if an older env value says openai.
+    if (os.getenv("GEMINI_API_KEY", "") or os.getenv("GEMINI_CHAT_API_KEY", "")).strip():
+        return "gemini"
     return os.getenv("AI_PROVIDER", "gemini").strip().lower()
 
 def llm_key():
-    provider = llm_provider()
-    if provider == "gemini":
-        return (os.getenv("GEMINI_API_KEY", "") or os.getenv("GEMINI_CHAT_API_KEY", "")).strip()
+    gemini_key = (os.getenv("GEMINI_API_KEY", "") or os.getenv("GEMINI_CHAT_API_KEY", "")).strip()
+    if gemini_key:
+        return gemini_key
+    if os.getenv("AI_PROVIDER", "gemini").strip().lower() == "gemini":
+        return ""
     return os.getenv("OPENAI_API_KEY", "").strip()
 
 def llm_model():
-    provider = llm_provider()
-    if provider == "gemini":
-        return (os.getenv("GEMINI_MODEL", "") or os.getenv("GEMINI_CHAT_MODEL", "") or "gemini-2.5-flash").strip()
+    gemini_model = (os.getenv("GEMINI_MODEL", "") or os.getenv("GEMINI_CHAT_MODEL", "") or "gemini-2.5-flash").strip()
+    if llm_provider() == "gemini":
+        return gemini_model
     return os.getenv("OPENAI_MODEL", "gpt-4.1-mini").strip()
 
 def llm_chat_completion(model, messages):
@@ -1021,7 +1026,7 @@ def publishing_content_quota():
 @app.post("/agent/publishing/social-content-batch")
 def generate_social_content_batch(req: SocialContentBatchInput):
     if not llm_configured():
-        raise HTTPException(status_code=503, detail="Render의 GEMINI_API_KEY와 GEMINI_MODEL 설정을 확인하세요.")
+        raise HTTPException(status_code=503, detail="Gemini 설정 인식 실패: GEMINI_API_KEY/GEMINI_CHAT_API_KEY 또는 GEMINI_MODEL/GEMINI_CHAT_MODEL 값을 확인하세요.")
     if not os.getenv("DATABASE_URL"):
         raise HTTPException(status_code=503, detail="일일 100개 생성량을 관리하려면 Render에 DATABASE_URL이 필요합니다.")
     # DB에서 원자적으로 생성량을 예약해 동시 요청으로 일일 한도를 넘지 않게 합니다.
