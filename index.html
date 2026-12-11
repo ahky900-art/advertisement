@@ -28,8 +28,7 @@
 <button data-page="products"><span class="navicon"><svg viewBox="0 0 24 24"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/></svg></span><span>상품 분석</span></button>
 <button data-page="ads"><span class="navicon"><svg viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="m7 14 4-4 3 2 5-7"/></svg></span><span>광고 분석</span></button>
 <button data-page="references"><span class="navicon"><svg viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5z"/><path d="M14 3v5h5M8 12h8M8 16h8"/></svg></span><span>참조사항</span></button>
-<button data-page="publishing"><span class="navicon">🚀</span><span>상품 등록·SNS 게시</span></button>
-<button data-page="automation"><span class="navicon"><svg viewBox="0 0 24 24"><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="m19 16 .8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/></svg></span><span>콘텐츠 자동화</span></button>
+<button data-page="publishing"><span class="navicon">🚀</span><span>상품 및 SNS 콘텐츠 자동화</span></button>
 <button data-page="competitors"><span class="navicon"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.5"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M15 15c3.3-.4 6 1.7 6 5"/></svg></span><span>인스타그램 경쟁사 분석</span></button>
 <button data-page="instagram"><span class="navicon"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><path d="M17.5 6.5h.01"/></svg></span><span>인스타그램</span></button>
 <button data-page="youtube"><span class="navicon"><svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="4"/><path d="m10 9 5 3-5 3z"/></svg></span><span>유튜브 영상 조사</span></button>
@@ -126,7 +125,7 @@
 <div class="notice" id="naverStatsNotice">네이버 검색광고 통계 API에서 일별 노출·클릭·전환 데이터를 불러옵니다. 전환수는 별도 축으로 표시합니다.</div>
 </div>
 </section>
-<section class="page" id="automation"><div class="page-title"><div><h1>콘텐츠 자동화</h1><div class="sub">경쟁사 분석에서 도출한 인사이트를 실제 홍보 콘텐츠로 전환하는 작업 공간입니다.</div></div></div><div class="card"><div class="card-head"><h2>콘텐츠 제작 흐름</h2><span class="pill">분석 → 기획 → 제작 → 게시 → 성과 확인</span></div><div class="content-grid"><div class="content-tile"><span class="pill">STEP 1</span><h3>주제 선정</h3><p>경쟁사 분석에서 검증할 콘텐츠 패턴과 차별화 주제를 가져옵니다.</p></div><div class="content-tile"><span class="pill">STEP 2</span><h3>원고·영상 기획</h3><p>릴스 대본, 화면 구성, 자막, 캡션 및 해시태그를 작성합니다.</p></div><div class="content-tile"><span class="pill">STEP 3</span><h3>게시·성과 관리</h3><p>게시 일정과 실제 게시 후 성과를 기록해 다음 콘텐츠에 반영합니다.</p></div></div><div class="filters" style="margin-top:14px"><button class="chip" onclick="go('competitors')">경쟁사 분석 게시판 보기</button><button class="chip" onclick="go('calendar')">게시 일정 보기</button></div></div></section>
+
 <section class="page" id="competitors"><div class="page-title"><div><h1>인스타그램 경쟁사 분석</h1><div class="sub">경쟁 계정과 콘텐츠 전략을 게시글 단위로 축적하고, 클릭해서 상세 분석을 확인합니다.</div></div><span class="pill">분석 게시글 · 2건</span></div>
 
 <div class="card competitor-detail" id="competitorPost1" style="display:none;margin-bottom:12px">
@@ -241,7 +240,7 @@
 <input id="contentUploadFiles" type="file" accept="image/*,video/*" multiple onchange="previewContentFiles(event)" style="max-width:100%;padding:10px;border:1px dashed var(--line);border-radius:9px;background:#f8faff;width:100%">
 <div id="contentPreviewGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px;margin-top:12px"><div class="content-tile"><p>아직 등록된 콘텐츠가 없습니다.</p></div></div></div></section>
 <section class="page" id="publishing">
-<div class="page-title"><div><h1>상품 등록 · SNS 자동 게시</h1><div class="sub">상품 정보를 입력하고 생성 버튼을 누르면 AI가 판매 문구와 이미지 제작 지시문을 바로 보여줍니다. 실제 외부 채널 등록·게시에는 별도의 판매자 인증과 최종 승인이 필요합니다.</div></div><span class="pill">승인 필수</span></div>
+<div class="page-title"><div><h1>상품 및 SNS 콘텐츠 자동화</h1><div class="sub">상품 판매 문구·이미지 프롬프트와 Instagram 콘텐츠를 생성하고, 판매자 승인 후 외부 채널 등록·게시를 진행합니다.</div></div><span class="pill">승인 필수</span></div>
 <div class="notice"><b>사용 순서</b> · ① 상품 정보를 일반 문장으로 입력 ② AI 문구·이미지 프롬프트 생성 ③ 프롬프트 복사 후 이미지 수동 생성 ④ 생성 이미지를 공개 HTTPS 주소로 준비 ⑤ 상품 초안 작성 및 판매자 승인. 원산지·중량·보관·소비기한·배송 등은 확인된 정보만 입력하세요.</div>
 <div class="card">
  <div class="card-head"><h2>① AI·외부 채널 연결 상태</h2><button class="action" id="publishCheckStatus">연결 상태 확인</button></div>
@@ -297,7 +296,7 @@
 <div class="footer">과메기 AI 판매대행 · 실제 API 응답과 Instagram 게시물 성과 데이터만 수치로 표시합니다. 연결되지 않은 매출·전환 데이터는 표시하지 않습니다.</div>
 </main></div>
 <script src="instagram-data.js"></script><script>
-const pageNames={publishing:'상품 등록·SNS 게시',home:'통합 대시보드',products:'상품 분석',references:'참조사항',ads:'광고 분석',automation:'콘텐츠 자동화',instagram:'인스타그램',youtube:'유튜브 영상 조사',calendar:'게시 일정',reports:'성과 리포트',settings:'API 설정',contentStudio:'AI 콘텐츠 제작실'};
+const pageNames={publishing:'상품 및 SNS 콘텐츠 자동화',home:'통합 대시보드',products:'상품 분석',references:'참조사항',ads:'광고 분석',instagram:'인스타그램',youtube:'유튜브 영상 조사',calendar:'게시 일정',reports:'성과 리포트',settings:'API 설정',contentStudio:'AI 콘텐츠 제작실'};
 function copyContentPrompt(id){const el=document.getElementById(id);if(!el)return;navigator.clipboard.writeText(el.value).then(()=>alert('프롬프트를 복사했습니다.')).catch(()=>{el.select();document.execCommand('copy');alert('프롬프트를 복사했습니다.');});}
 function previewContentFiles(event){const files=Array.from(event.target.files||[]);const grid=document.getElementById('contentPreviewGrid');if(!grid)return;if(!files.length){grid.innerHTML='<div class="content-tile"><p>아직 등록된 콘텐츠가 없습니다.</p></div>';return;}grid.innerHTML=files.map(file=>{const url=URL.createObjectURL(file);const name=String(file.name).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));const media=file.type.startsWith('video/')?'<video controls style="width:100%;border-radius:8px;max-height:220px" src="'+url+'"></video>':'<img alt="'+name+'" src="'+url+'" style="width:100%;aspect-ratio:1/1;object-fit:contain;background:#f4f7fc;border-radius:8px">';return '<div class="content-tile">'+media+'<h3>'+name+'</h3><p>'+((file.size/1024/1024).toFixed(2))+' MB · 브라우저 임시 미리보기</p></div>';}).join('');}
 function openCompetitorPost(n){const list=document.getElementById('competitorPostList');if(list)list.style.display='none';document.querySelectorAll('.competitor-detail').forEach(el=>el.style.display='none');const target=document.getElementById('competitorPost'+n);if(target){if(!target.querySelector('.competitor-back')){const b=document.createElement('button');b.className='chip competitor-back';b.type='button';b.textContent='← 게시글 목록으로';b.onclick=closeCompetitorPost;target.insertBefore(b,target.firstChild);}target.style.display='block';}document.querySelector('main').scrollTop=0;}function closeCompetitorPost(){document.querySelectorAll('.competitor-detail').forEach(el=>el.style.display='none');document.getElementById('competitorPostList').style.display='block';document.querySelector('main').scrollTop=0;}
