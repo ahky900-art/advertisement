@@ -1,0 +1,41 @@
+name: Report and API regression checks
+on:
+  push:
+    branches: [main, feature/smartstore-products-agent-integration]
+  pull_request:
+    branches: [main]
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install backend dependencies
+        run: python -m pip install -r agent-api/requirements.txt
+      - name: Python syntax check
+        run: python -m compileall -q agent-api api_server.py naver_api.py
+      - name: Browser JavaScript syntax check
+        run: |
+          node --check final-report.js
+          node --check report-operations.js
+          node --check instagram-data.js
+      - name: Verify report calculations and input validation
+        run: python -m unittest discover -s tests -v
+      - name: Smoke-test Word export
+        run: |
+          python - <<'PY'
+          import os,sys
+          sys.path.insert(0,"agent-api")
+          from report_export import build_final_report
+          empty={"records":{},"publishing":{},"kpi":None,"baseline":None}
+          result=build_final_report(empty)
+          out=result.getvalue()
+          assert out[:2]==b"PK", "Invalid docx archive"
+          assert len(out)>5000
+          print("DOCX export generated successfully",len(out))
+          PY
