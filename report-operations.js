@@ -2,7 +2,7 @@
 (function(){
 'use strict';
 const root=document.getElementById('finalReportApp');if(!root)return;
-const API='https://guamegi-ai-sales-agent-api.onrender.com',state={token:'',summary:null,ads:null,guardrails:null};
+const API=(location.hostname==='localhost'||location.hostname==='127.0.0.1')?'http://localhost:8001':'https://guamegi-ai-sales-agent-api.onrender.com',state={token:'',summary:null,ads:null,guardrails:null};
 const $=id=>document.getElementById(id);
 const esc=v=>String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=v=>v===null||v===undefined||v===''||!Number.isFinite(Number(v))?'—':Number(v).toLocaleString('ko-KR',{maximumFractionDigits:2});
