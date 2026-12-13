@@ -8,6 +8,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 app = FastAPI(title="AI Sales Agent API", version="0.2.1")
+from reporting import router as report_router
+app.include_router(report_router)
 origins = list(dict.fromkeys([x.strip() for x in os.getenv("CORS_ORIGINS", "").split(",") if x.strip()] + ["https://ahky900-art.github.io", "http://localhost:8000"]))
 app.add_middleware(CORSMiddleware, allow_origins=origins, allow_credentials=False, allow_methods=["GET","POST"], allow_headers=["Content-Type","Authorization"])
 COMMERCE = "https://api.commerce.naver.com/external"
@@ -614,7 +616,7 @@ def get_ads():
         health = requests.get(ADS+"/api/health", timeout=12).json()
         campaigns = requests.get(ADS+"/api/naver/campaigns", timeout=20).json()
         adgroups = requests.get(ADS+"/api/naver/adgroups", timeout=20).json()
-        stats = requests.get(ADS+"/api/naver/adgroup-stats?days=7", timeout=25).json()
+        stats = requests.get(ADS+"/api/naver/adgroup-stats?days=30", timeout=55).json()
         return {"connected":health.get("status")=="ok","campaignCount":campaigns.get("count",len(campaigns.get("items") or [])),"adgroupCount":adgroups.get("count",len(adgroups.get("items") or [])),"stats":{"since":stats.get("since"),"until":stats.get("until"),"daily":stats.get("daily") or []}}
     except Exception as exc:
         return {"connected":False,"error":type(exc).__name__}
