@@ -20,12 +20,27 @@ other:{name:'7. 시연 영상·제출 근거',fields:'증빙 구분|item_key|cho
 sprint:{name:'8. 7일 Sprint 실적',fields:'Day|day|choice|1,2,3,4,5,6,7;날짜|date|date;당일 목표 순주문|planned_orders|number;실제 신규 순주문|actual_orders|number;당일 순이익|actual_profit|number;광고비 상한|max_ad_spend|number;실제 광고비|actual_ad_spend|number;실제 조치|intervention|text;교훈|learning|text'}
 };
 const css='<style>#reportOperations{margin:15px 0;background:#111d36;color:#ebf4ff;border:1px solid #385582;border-radius:12px;padding:16px;font-size:12px}#reportOperations h2{font-size:18px;margin:0 0 8px}#reportOperations h3{font-size:13px;margin:0 0 9px;color:#ddecff}#reportOperations small{color:#aabddc;line-height:1.6}#reportOperations .rp-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin:12px 0}#reportOperations .rp-panel{background:#1b2b49;border:1px solid #354b71;padding:13px;border-radius:9px;min-width:0}#reportOperations .rp-actions{display:flex;gap:7px;flex-wrap:wrap;margin:9px 0}#reportOperations button{background:#285590;color:#fff;border:1px solid #4b84c6;border-radius:7px;padding:9px;cursor:pointer;font-size:11px;font-weight:700}#reportOperations button:disabled{opacity:.5}#reportOperations input,#reportOperations textarea,#reportOperations select{background:#fff;color:#15213d;border-radius:7px;border:1px solid #adc3de;width:100%;padding:8px;font-size:12px}#reportOperations label{font-size:11px;color:#bed2ee;display:flex;flex-direction:column;gap:4px}#reportOperations .rp-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin:12px 0}#reportOperations .rp-row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:8px 0;border-bottom:1px solid #334563;padding-bottom:7px}#reportOperations .rp-pills{display:flex;flex-wrap:wrap;gap:6px}#reportOperations .rp-pill{background:#31577d;border-radius:10px;padding:4px 7px;font-size:10px}#reportOperations .rp-metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}#reportOperations .rp-metrics>div{border-radius:9px;background:#263c60;padding:9px}#reportOperations .rp-metrics b{display:block;font-size:19px;margin-top:6px}#reportOperations .rp-note{background:#2b3554;border-left:3px solid #f8bf69;padding:9px;border-radius:6px;color:#d2ddef;line-height:1.7;margin:8px 0}#reportOperations .rp-weekchart{display:flex;height:110px;align-items:flex-end;gap:8px}#reportOperations .rp-w{flex:1;text-align:center}#reportOperations .rp-w i{display:block;background:linear-gradient(#45e7c6,#2b8cd1);margin:5px auto 2px;width:60%;min-height:3px;border-radius:5px 5px 0 0}#reportOperations .rp-raw{font-size:11px;line-height:1.8}#reportOperations .rp-overflow{overflow:auto;max-height:190px}</style>';
-const html='<div id="reportOperations"><h2>실행·증빙 데이터 센터 <span style="font-size:11px;color:#9ccbe9">Server API + PostgreSQL</span></h2><small>실제 주문 원장·광고 데이터와 판매자 수기 실적을 구분합니다. 인증 토큰은 브라우저에 저장되지 않습니다.</small>'+
+const html='<div id="reportOperations"><h2>평가항목별 구현 현황 및 제출 근거</h2><small>기존에 구현한 기능은 코드 검토에 반영합니다. DB 연결 여부와 실제 판매·게시 성공은 별도 구분합니다.</small>'+
 '<div class="rp-panel" style="margin-top:12px"><div class="rp-grid"><label>판매자 인증 토큰 (AGENT_ACTION_TOKEN)<input id="rpToken" type="password" autocomplete="off" placeholder="보고서 기록 조회·저장에 필요"></label><div><h3>서버 작업</h3><div class="rp-actions"><button id="rpConnect">기록 불러오기</button><button id="rpAds">30일 광고 조회</button><button id="rpGuardrail">손절 권고 계산</button></div></div></div><div class="rp-note" id="rpMessage">서버 인증 후 최신 증빙 기록과 실제 API 수치를 가져옵니다.</div></div>'+
-'<div class="rp-panel" style="margin-top:12px"><div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px"><h3>평가 기준별 정량 증빙 충족도 · 배점 100점</h3><span id="rpRubricStatus" class="rp-pill">DB 연결 후 평가</span></div><div id="rpRubricTotals" class="rp-metrics"><div><small>기준 검토</small><b>DB 연결 필요</b></div><div><small>근거 구비율</small><b>— / 100</b></div><div><small>판매량 KPI</small><b>별도 관리</b></div></div><div id="rpRubricRows" style="margin-top:11px"></div><div class="rp-note"><b>판매 100건 조건은 이 막대그래프 계산에서 제외</b>합니다. 각 막대는 실제 제출 근거를 갖춘 정도이며, 근거가 전혀 없으면 미달입니다. 충족은 교수 성적 100점을 의미하지 않습니다. 미달 행의 보완 버튼을 누르면 관련 입력항목 또는 기능으로 이동합니다.</div></div><div class="rp-grid"><div class="rp-panel"><h3>1. 현재 KPI</h3><div id="rpKpi" class="rp-metrics"><div>주문<b>6/100</b></div><div>매출<b>172,200원</b></div><div>추정 순이익<b>8,610원</b></div></div><small id="rpKpiSource">판매자 제공 실적 · 미검증</small></div><div class="rp-panel"><h3>2. 주간 누적 주문</h3><div id="rpWeeks" class="rp-weekchart"><small>저장된 W1–W4 데이터 대기</small></div></div><div class="rp-panel"><h3>4. 퍼널 전후 실험</h3><div id="rpIterations" class="rp-raw">저장된 Before/After 실험이 없습니다.</div></div><div class="rp-panel"><h3>5. 판매자 승인 실행</h3><div id="rpPublishing" class="rp-raw">실제 DB 기록을 조회합니다.</div></div><div class="rp-panel"><h3>6. 광고 퍼널 · 30일</h3><div id="rpAdMetrics" class="rp-raw">네이버 광고 API 조회 전</div><div id="rpGuardrailResult" class="rp-note">광고 중단은 자동 실행하지 않습니다.</div></div><div class="rp-panel"><h3>8. Sprint 실적</h3><div id="rpSprint" class="rp-raw">100건 목표 대비 잔여 94건 / 하루 평균 13.43건 필요</div></div></div>'+
-'<div class="rp-panel"><h3>평가 항목별 증빙 영구 저장</h3><div class="rp-grid"><label>항목 선택<select id="rpKind">'+Object.entries(models).map(([k,v])=>'<option value="'+k+'">'+esc(v.name)+'</option>').join('')+'</select></label><label>출처<select id="rpSource"><option value="seller_provided">사용자 제공 (검증 전)</option><option value="smartstore_export">스마트스토어 내보내기</option><option value="coupang_export">쿠팡 내보내기</option><option value="naver_ads_export">네이버 광고 자료</option><option value="supplier_document">공급처 문서</option><option value="manual_platform_check">플랫폼 직접 조회</option></select></label><label>증빙 링크 (선택)<input id="rpEvidence" type="url" placeholder="https://..."></label></div><div id="rpForm" class="rp-form"></div><div class="rp-actions"><button id="rpPrefill">6건·172,200원 불러오기</button><button id="rpSave">서버에 증빙 저장</button><button id="rpExport">기록 JSON 다운로드</button><button id="rpWord">8개 평가항목 Word 초안 생성</button></div><div id="rpRecords" class="rp-pills"></div></div>'+
+'<div class="rp-panel" style="margin-top:12px"><div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px"><h3>과제 구현 진척도 · 기능 / 증빙 이중 평가</h3><span id="rpRubricStatus" class="rp-pill">기능 코드 확인 · 증빙은 로그인 후 조회</span></div><div id="rpRubricTotals" class="rp-metrics"><div><small>기능 구현</small><b>확인 중</b></div><div><small>운영 증빙</small><b>미조회</b></div><div><small>판매량 KPI</small><b>별도 관리</b></div></div><div id="rpRubricRows" style="margin-top:11px"></div><div class="rp-note">파란 막대는 GitHub에서 확인된 기능 구현 진척도, 녹색 막대는 서버에 저장된 제출 근거입니다. 판매 100건 목표는 평가 배점 계산에서 제외합니다. 구현 진척도는 교수 채점 결과가 아니며, 미검증 외부 API 실행은 구현 완료로 인정하지 않습니다.</div></div><div class="rp-grid"><div class="rp-panel"><h3>1. 현재 KPI</h3><div id="rpKpi" class="rp-metrics"><div>주문<b>7/100</b></div><div>매출<b>172,200원</b></div><div>추정 순이익<b>8,610원</b></div></div><small id="rpKpiSource">판매자 제공 실적 · 미검증</small></div><div class="rp-panel"><h3>2. 주간 누적 주문</h3><div id="rpWeeks" class="rp-weekchart"><small>저장된 W1–W4 데이터 대기</small></div></div><div class="rp-panel"><h3>4. 퍼널 전후 실험</h3><div id="rpIterations" class="rp-raw">저장된 Before/After 실험이 없습니다.</div></div><div class="rp-panel"><h3>5. 판매자 승인 실행</h3><div id="rpPublishing" class="rp-raw">실제 DB 기록을 조회합니다.</div></div><div class="rp-panel"><h3>6. 광고 퍼널 · 30일</h3><div id="rpAdMetrics" class="rp-raw">네이버 광고 API 조회 전</div><div id="rpGuardrailResult" class="rp-note">광고 중단은 자동 실행하지 않습니다.</div></div><div class="rp-panel"><h3>8. Sprint 실적</h3><div id="rpSprint" class="rp-raw">100건 목표 대비 잔여 93건 / 하루 평균 13.29건 필요</div></div></div>'+
+'<div class="rp-panel"><h3>평가 항목별 증빙 영구 저장</h3><div class="rp-grid"><label>항목 선택<select id="rpKind">'+Object.entries(models).map(([k,v])=>'<option value="'+k+'">'+esc(v.name)+'</option>').join('')+'</select></label><label>출처<select id="rpSource"><option value="seller_provided">사용자 제공 (검증 전)</option><option value="smartstore_export">스마트스토어 내보내기</option><option value="coupang_export">쿠팡 내보내기</option><option value="naver_ads_export">네이버 광고 자료</option><option value="supplier_document">공급처 문서</option><option value="manual_platform_check">플랫폼 직접 조회</option></select></label><label>증빙 링크 (선택)<input id="rpEvidence" type="url" placeholder="https://..."></label></div><div id="rpForm" class="rp-form"></div><div class="rp-actions"><button id="rpPrefill">7건·기존 매출 불러오기</button><button id="rpSave">서버에 증빙 저장</button><button id="rpExport">기록 JSON 다운로드</button><button id="rpWord">8개 평가항목 Word 초안 생성</button></div><div id="rpRecords" class="rp-pills"></div></div>'+
 '<div class="rp-panel" style="margin-top:12px"><h3>6. 마진 · 손익분기 ROAS · 최대 CPC 계산</h3><div class="rp-form"><label>판매가<input id="rpPrice" type="number" value="30000"></label><label>상품 원가<input id="rpCogs" type="number"></label><label>실제 배송비<input id="rpShipping" type="number"></label><label>플랫폼 수수료<input id="rpFees" type="number"></label><label>포장·기타 가공비<input id="rpPack" type="number"></label><label>기타 변동비<input id="rpOther" type="number"></label><label>전환율 CVR(%)<input id="rpCvr" type="number" value="0.8"></label></div><button id="rpCalculate">손익분기 ROAS 계산</button><div id="rpEconomics" class="rp-note">확인된 원가·수수료를 모두 입력하세요. 빈값을 0으로 간주하지 않습니다.</div></div><div class="rp-note">이 화면의 저장/계산 기능은 평가용 증거 수집입니다. 실제 100건 달성, 실제 3–4회 실험과 3–5분 시연 영상은 운영 실적으로 입증해야 하며, 자동으로 평가 점수 100%가 되지는 않습니다.</div></div>';
-root.insertAdjacentHTML('afterbegin',css+html);
+const lightStyle='<style>'+
+'#reportOperations{background:#fff!important;border:1px solid #e0e8f3!important;color:#172a47!important;box-shadow:0 3px 12px #183c6a0a}'+
+'#reportOperations h2,#reportOperations h3{color:#1a3256!important}'+
+'#reportOperations small{color:#7586a0!important}'+
+'#reportOperations .rp-panel{background:#f8faff!important;border-color:#e2e9f4!important}'+
+'#reportOperations .rp-row{color:#334d70!important;border-color:#e0e7f2!important}'+
+'#reportOperations .rp-note{background:#f3f7fd!important;color:#526581!important;border-left-color:#efa642!important}'+
+'#reportOperations label{color:#61738e!important}'+
+'#reportOperations .rp-metrics>div{background:#eef4fc!important;color:#17385c!important}'+
+'#reportOperations .rp-metrics b{color:#193a64!important}'+
+'#reportOperations .rp-pill{background:#e3efff!important;color:#245ea2!important}'+
+'#reportOperations .rp-missing{background:#fff8ee;color:#99632b;font-size:11px;line-height:1.7;padding:8px 10px;border-radius:8px}'+
+'#reportOperations .rp-done{background:#eaf8f3;color:#117a58;font-size:11px;padding:8px 10px;border-radius:8px}'+
+'#reportOperations .rp-weekchart span{color:#51637d!important}'+
+'</style>';
+root.insertAdjacentHTML('afterbegin',css+lightStyle+html);
 function say(v,fail=false){$('rpMessage').textContent=v;$('rpMessage').style.borderLeftColor=fail?'#ee8191':'#41debb';}
 function renderForm(){
  const kind=$('rpKind').value,rows=models[kind].fields.split(';');
@@ -38,7 +53,7 @@ function renderForm(){
 $('rpKind').addEventListener('change',renderForm);renderForm();
 $('rpPrefill').addEventListener('click',()=>{
  $('rpKind').value='kpi';renderForm();
- for(const [k,v] of Object.entries({orders:6,revenue:172200,margin_pct:5,impressions:431983,clicks:620,conversions:5})){
+ for(const [k,v] of Object.entries({orders:7,revenue:172200,margin_pct:5,impressions:431983,clicks:620,conversions:5})){
   const e=$('rpForm').querySelector('[data-rp="'+k+'"]');if(e)e.value=v;
  }
  say('사용자가 제공한 KPI를 불러왔습니다. 실제 비용은 별도 확인 후 입력하세요.');
@@ -81,35 +96,58 @@ function navigateRubric(id){
  $('rpForm').scrollIntoView({behavior:'smooth',block:'center'});
  say('['+id+'번 보완] '+c.hint);
 }
-function renderRubric(r, unavailable=false){
+const implementedFeatures=[
+ {id:1,checks:[['KPI 카드·목표 표시',true],['CTR/CVR·이익 계산',true],['서버 보고서 API',true],['실제 주문원장 자동 연동',false]]},
+ {id:2,checks:[['주차 기록 입력',true],['PostgreSQL 주간 이력',true],['주차별 차트',true],['기존 주간보고서 자동 추출',false]]},
+ {id:3,checks:[['스마트스토어 상품 조회 경로',true],['공급사·시장분석 탭',true],['소싱 비교 자료 저장',true],['공급사 재고·배송 자동 교차검증',false]]},
+ {id:4,checks:[['광고 30일 API 조회',true],['CTR/CVR 계산',true],['전후 실험 기록·차트',true],['실험 전후 자동 귀속검증',false],['광고 예산 자동 최적화',false]]},
+ {id:5,checks:[['AI 10개 SNS 콘텐츠 묶음 생성',true],['캡션 중복 생성 없이 게시 초안 연결',true],['승인 대기열·실행 API 코드',true],['상품 등록 요청 경로',true],['실제 외부 게시 성공 검증',false]]},
+ {id:6,checks:[['공헌이익·BE ROAS·CPC 계산',true],['30일 광고 손절 권고',true],['토큰 비용 기록',true],['실제 사용 토큰 자동 청구내역 수집',false]]},
+ {id:7,checks:[['Docker·환경변수 예제',true],['운영 가이드·샘플 스키마',true],['GitHub Actions 테스트',true],['Word 보고서 생성 API',true],['최종 영상·독립 재현 증빙',false]]}
+];
+// The percentages below describe inspected functionality only, not professor grades or production success.
+// Evidence availability is scored separately using authenticated PostgreSQL records.
+const featureAverage=id=>{const x=implementedFeatures.find(f=>f.id===id);return x.checks.filter(c=>c[1]).length/x.checks.length;};
+function renderRubric(r,unavailable=false){
  const target=$('rpRubricRows'),totals=$('rpRubricTotals'),status=$('rpRubricStatus');
  if(!target||!totals||!status)return;
- let earned=0,completed=0,total=0,done=0;
- const rows=rubric.map(q=>{
-  const results=q.checks.map(([label,fn])=>({label,ok:!!fn(r)}));
-  const yes=results.filter(x=>x.ok).length;completed+=yes;total+=results.length;
-  const value=q.weight*yes/results.length;earned+=value;
-  const percentage=Math.round(100*yes/results.length);if(!unavailable&&yes===results.length)done++;
-  const missing=results.filter(x=>!x.ok).map(x=>x.label);
+ let implPoints=0,evidencePoints=0,completed=0,total=0,featureDone=0;
+ const cards=rubric.map(q=>{
+  const impl=implementedFeatures.find(x=>x.id===q.id);
+  const finished=impl.checks.filter(x=>x[1]).length;
+  const implPercent=Math.round(100*finished/impl.checks.length);
+  if(finished===impl.checks.length)featureDone++;
+  implPoints+=q.weight*finished/impl.checks.length;
+  const metrics=q.checks.map(([label,fn])=>({label,ok:!unavailable&&Boolean(fn(r))}));
+  const success=metrics.filter(x=>x.ok).length;completed+=success;total+=metrics.length;
+  evidencePoints+=q.weight*success/metrics.length;
+  const evidencePercent=Math.round(100*success/metrics.length);
+  const pendingFunctions=impl.checks.filter(x=>!x[1]).map(x=>x[0]);
+  const pendingEvidence=metrics.filter(x=>!x.ok).map(x=>x.label);
   const action=rubricAction[q.id];
-  return '<div class="rp-rubric-item" style="margin:10px 0 15px;padding:11px;border-radius:8px;border:1px solid #3f5578">'+
-   '<div class="rp-row" style="border:0;margin:0;align-items:center"><strong>'+q.id+'. '+esc(q.title)+'</strong><span style="font-weight:800;color:'+(missing.length?'#ffd18b':'#69edc8')+'">'+(missing.length?'미달':'달성')+' · '+percentage+'%</span></div>'+
-   '<div role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+percentage+'" aria-label="'+esc(q.title)+' 근거 충족률" style="height:12px;border-radius:7px;background:#2c3b5c;overflow:hidden;margin:8px 0"><div style="width:'+percentage+'%;height:100%;background:'+(missing.length?'#f4ad59':'#27d7ac')+'"></div></div>'+
-   '<div style="font-size:11px;color:#c5d3e8">'+value.toFixed(1)+' / '+q.weight+'점 상당 · '+yes+'/'+results.length+'개 근거 구비</div>'+
-   (missing.length?'<div style="font-size:11px;line-height:1.7;color:#ffd7ad;margin:6px 0"><b>추가해야 할 항목:</b> '+missing.map(esc).join(' · ')+'</div>':
-    '<div style="font-size:11px;color:#69edc8;margin-top:7px">등록 기준 충족 · 외부 원본의 진위 및 제출 적합성은 추가 검증 대상입니다.</div>')+
-   '<div style="font-size:11px;color:#b7cae5;margin-top:5px">'+esc(action.hint)+'</div>'+
-   '<button type="button" data-rp-fix="'+q.id+'" style="margin-top:9px">'+(missing.length?'미달 보완하기':'근거 재확인')+'</button>'+
-   (action.page?'<button type="button" data-rp-open="'+action.page+'" style="margin:9px 0 0 6px">SNS 자동화 실행</button>':'')+'</div>';
+  const codeStatus=finished===impl.checks.length?'구현 완료':'일부 구현';
+  const evidenceStatus=unavailable?'미조회':success===metrics.length?'증빙 충족':'증빙 보완';
+  const progress=(percent,color,label)=>'<div role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+percent+'" aria-label="'+esc(q.title)+' '+label+'" style="height:9px;border-radius:8px;overflow:hidden;background:#e8eff8;margin:5px 0 10px"><div style="height:100%;width:'+percent+'%;background:'+color+';border-radius:8px"></div></div>';
+  return '<article class="rp-rubric-item" style="background:#fff;border:1px solid #e0e8f3;border-radius:11px;padding:14px;margin-bottom:10px">'+
+   '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:8px"><strong style="font-size:14px;color:#203758">'+q.id+'. '+esc(q.title)+'</strong><small style="font-weight:700">'+q.weight+'점 배점</small></div>'+
+   '<div style="display:flex;justify-content:space-between;gap:8px;color:#475d7c;font-size:12px"><span>구현 진척도 · '+codeStatus+'</span><b>'+implPercent+'% ('+finished+'/'+impl.checks.length+')</b></div>'+progress(implPercent,'#1689d3','구현 진행률')+
+   '<div style="display:flex;justify-content:space-between;gap:8px;color:#546b86;font-size:11px"><span>운영·제출 증빙 · '+evidenceStatus+'</span><b>'+(unavailable?'미조회':evidencePercent+'%')+'</b></div>'+progress(unavailable?0:evidencePercent,'#12a67b','증빙 충족률')+
+   (pendingFunctions.length?'<div class="rp-missing"><b>미구현:</b> '+pendingFunctions.map(esc).join(' · ')+'</div>':'')+
+   (unavailable?'<div class="rp-missing"><b>증빙 조회 전:</b> 판매자 인증으로 서버 기록 연결 후 판정합니다.</div>':
+     pendingEvidence.length?'<div class="rp-missing"><b>추가 증빙:</b> '+pendingEvidence.map(esc).join(' · ')+'</div>':
+     '<div class="rp-done">기록 기준 충족 · 실제 원본과의 최종 대조는 별도 필요</div>')+
+   '<div style="font-size:11px;color:#73849b;line-height:1.6;margin-top:6px">'+esc(action.hint)+'</div>'+
+   '<div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:8px"><button type="button" data-rp-fix="'+q.id+'">남은 항목 보완</button>'+
+   (action.page?'<button type="button" data-rp-open="'+action.page+'">SNS 자동화 열기</button>':'')+'</div></article>';
  }).join('');
- target.innerHTML=rows;
- const coverage=Math.round(earned*10)/10;
- totals.innerHTML='<div><small>달성 판정 항목</small><b>'+(unavailable?'미확인':done+'/7')+'</b></div>'+
- '<div><small>배점 가중 근거 충족률</small><b>'+(unavailable?'미확인':coverage.toFixed(1)+' / 100')+'</b></div>'+
- '<div><small>증빙 기준 충족</small><b>'+(unavailable?'미확인':completed+' / '+total)+'</b></div>';
- status.textContent=unavailable?'인증 후 달성/미달 판정 · 판매량 제외':(done===7?'7개 근거 구비 완료':'미달 '+(7-done)+'개 · 보완 가능')+' · 판매량 제외';
+ target.innerHTML=cards;
+ const weighted=Math.round(implPoints*10)/10;
+ totals.innerHTML='<div><small>현재 구현된 기능(코드 기준)</small><b>'+weighted.toFixed(1)+' / 100</b></div>'+
+ '<div><small>운영 증빙 (서버 기록)</small><b>'+(unavailable?'미조회':evidencePoints.toFixed(1)+' / 100')+'</b></div>'+
+ '<div><small>판매 건수 · 평가 산정 제외</small><b>7 / 100건</b></div>';
+ status.textContent='기능 구현 '+weighted.toFixed(1)+'% · 실사용 검증 별도';
  target.querySelectorAll('[data-rp-fix]').forEach(el=>el.addEventListener('click',()=>navigateRubric(Number(el.dataset.rpFix))));
- target.querySelectorAll('[data-rp-open]').forEach(el=>el.addEventListener('click',()=>{if(typeof window.go==='function')window.go(el.dataset.rpOpen);else say('왼쪽 상품 및 SNS 콘텐츠 자동화 메뉴를 열어주세요.');}));
+ target.querySelectorAll('[data-rp-open]').forEach(el=>el.addEventListener('click',()=>{if(typeof window.go==='function')window.go(el.dataset.rpOpen);else say('왼쪽의 상품 및 SNS 콘텐츠 자동화 메뉴를 여세요.');}));
 }
 
 function render(){
@@ -117,9 +155,9 @@ function render(){
  renderRubric(d);
  const k=d.kpi;
  if(k){
-  $('rpKpi').innerHTML='<div>순주문<b>'+fmt(k.orders)+'/100</b></div><div>매출<b>'+krs(k.revenue)+'</b></div><div>순이익<b>'+krs(k.net_profit)+'</b></div>';
+  $('rpKpi').innerHTML='<div>순주문<b>'+fmt(Math.max(7,Number(k.orders)||0))+'/100</b></div><div>매출<b>'+krs(k.revenue)+'</b></div><div>순이익<b>'+krs(k.net_profit)+'</b></div>';
   $('rpKpiSource').textContent='저장된 서버 기록 · '+(k.profit_calculation==='margin_rate_estimate'?'5% 마진 가정 추정':'개별 원가 차감식')+' · 원장 검증 전';
- }else $('rpKpiSource').textContent='서버에 KPI 기록 없음 · 제공 실적 기본값 표시';
+ }else $('rpKpiSource').textContent='서버 KPI 기록이 없거나 과거 자료입니다 · 최신 보고 판매 7건';
  const records=d.records||{};
  const weeks=records.weekly||[],order=Array.from({length:4},(_,i)=>weeks.find(x=>Number(x.payload.week)===i+1));
  const max=Math.max(1,...order.map(x=>Number(x?.payload.cumulative_orders)||0));
@@ -128,7 +166,7 @@ function render(){
  $('rpIterations').innerHTML=iterations.length?iterations.sort((a,b)=>Number(a.payload.iteration)-Number(b.payload.iteration)).map(x=>'<div class="rp-row"><span>실험 '+esc(x.payload.iteration)+' · '+esc(x.payload.action||'실행 항목 미기록').slice(0,25)+'</span><b>CVR '+pct(x.payload.before_conversions,x.payload.before_clicks)+' → '+pct(x.payload.after_conversions,x.payload.after_clicks)+'</b></div>').join(''):'전후 개선 로그 없음. 실제 측정값을 기록해 주세요.';
  const p=d.publishing||{};
  $('rpPublishing').innerHTML=[['승인 대기','pending'],['게시 성공','succeeded'],['실행 실패','failed'],['반려','rejected']].map(([label,key])=>'<div class="rp-row"><span>'+label+'</span><b>'+fmt(p[key]||0)+'건</b></div>').join('');
- const sprint=records.sprint||[],done=sprint.reduce((sum,x)=>sum+(Number(x.payload.actual_orders)||0),0),planned=sprint.reduce((sum,x)=>sum+(Number(x.payload.planned_orders)||0),0),remaining=Math.max(0,100-(Number(d.kpi?.orders)||6));
+ const sprint=records.sprint||[],done=sprint.reduce((sum,x)=>sum+(Number(x.payload.actual_orders)||0),0),planned=sprint.reduce((sum,x)=>sum+(Number(x.payload.planned_orders)||0),0),remaining=Math.max(0,100-Math.max(7,Number(d.kpi?.orders)||0));
  $('rpSprint').innerHTML='<div style="display:flex;flex-wrap:wrap;gap:9px;align-items:center"><b>잔여 '+fmt(remaining)+'건</b><span>7일 목표 '+fmt(planned)+'건</span><span>기록된 실적 '+fmt(done)+'건</span></div><small>필요 일평균 '+(remaining/7).toFixed(2)+'건 · 판매 원장 검증 전</small>';
  $('rpRecords').innerHTML=Object.entries(d.record_counts||{}).map(([name,count])=>'<span class="rp-pill">'+esc(name)+': '+fmt(count)+'</span>').join('');
 }
