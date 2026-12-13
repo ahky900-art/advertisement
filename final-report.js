@@ -43,7 +43,7 @@ kpiCard('GROSS SALES · 판매금액',nice(r),'원','평균 주문금액 '+nice(
 kpiCard('PROFIT MARGIN · 제공 수익률',m+'%','','정산 전 제공된 순이익률','#ffcd83')+
 kpiCard('ESTIMATED NET PROFIT',nice(profit),'원','판매액 × 5% · 비용 차감 확인 필요','#bfa2ff')+'</div>';
 var warning='<div class="ex-note">판매금액 172,200원·6건·5%는 판매자가 제공한 수치입니다. 순이익 8,610원은 <b>수익률 5%를 적용한 추정값</b>이며 주문·원가·배송·광고비 원장과 대조한 검증 실적이 아닙니다.</div>';
-var bars='<div class="ex-panel"><h3>7-Day Recovery Plan · 94건 회복 목표</h3><div class="ex-chart-grid">'+sprintTargets.map(function(t,i){return '<div class="ex-day"><b>'+t+'건</b><i style="height:'+Math.round(t/14*88)+'%"></i><span>DAY '+(i+1)+'</span></div>';}).join('')+'</div><p class="ex-mini">6/100건 기준 · 계획 신규 순주문 '+sprintTargets.reduce(function(a,b){return a+b;},0)+'건 · 일평균 '+(g/7).toFixed(2)+'건 필요. 계획은 실제 주문으로 집계되지 않습니다.</p><div class="ex-meter"><div class="ex-fill" style="width:'+Math.max(0,Math.min(100,o))+'%"></div></div></div>';
+var bars='<div class="ex-panel ex-sprint-compact" style="padding:9px 12px;max-width:520px;margin:10px 0"><div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;justify-content:space-between"><strong style="font-size:12px">7-Day Sprint</strong><span class="ex-mini">잔여 <b>'+nice(g)+'</b>건 · 목표 '+(g/7).toFixed(2)+'건/일</span><span class="ex-mini">'+sprintTargets.join(' · ')+'</span></div><div class="ex-meter" style="height:5px;margin:7px 0 0"><div class="ex-fill" style="width:'+Math.max(0,Math.min(100,o))+'%"></div></div></div>';
 var funnel='<div class="ex-panel"><h3>광고 퍼널 · 관찰 지표</h3>'+
 '<div class="ex-row"><span>노출수</span><b>'+nice(im)+'</b></div><div class="ex-line"><i style="width:100%"></i></div>'+
 '<div class="ex-row"><span>클릭수</span><b>'+nice(cl)+' · CTR '+percent(cl,im)+'</b></div><div class="ex-line"><i class="purple" style="width:'+Math.min(100,cl/im*100*100)+'%"></i></div>'+
@@ -72,8 +72,7 @@ section(6,'Ad / Token Economics','10%','계산 작동','마진이 확정되면 �
 details('광고 전 원가 구조를 입력하면 BE ROAS 계산',input('grossMargin','광고 전 공헌이익률 (%)','number','원가·배송·수수료 반영')+input('marketingCvr','예상 구매전환율 (%)','number','광고전환/클릭')+'<div id="exRoasCalc" class="ex-note"></div>'))+
 section(7,'Deployment & Reproducibility','10%','실행 검증 필요','Docker · env example · schema · seed · 운영 가이드·시연 계획 GitHub 구비, 타 환경 재현 및 실영상은 미검증','report',
 '<div class="ex-links"><a href="https://github.com/ahky900-art/advertisement/blob/main/OPERATOR_GUIDE.md" target="_blank" rel="noopener">Operator guide</a><a href="https://github.com/ahky900-art/advertisement/blob/main/docker-compose.yml" target="_blank" rel="noopener">Docker</a><a href="https://github.com/ahky900-art/advertisement/blob/main/docs/WALKTHROUGH.md" target="_blank" rel="noopener">시연 가이드</a></div>')+
-section(8,'7-Day Sprint · 100건 미달','필수','계획 자동 생성','잔여 94건. 일평균 13.43건. 7일 목표 14,14,14,13,13,13,13건. 각 일자 실적·순이익·광고비 상한 기록 필요','report',
-details('스프린트 실행 결과 기록',input('sprintResults','Day 1–7 실제 주문·순이익·원인 분석','textarea','관측일·실제 실적·비용·기록 근거')))+
+section(8,'7-Day Sprint · 조건부 필수','별도','목표 미달','100건 미달 시 7일 계획과 실적을 제출합니다. 위쪽의 작은 요약 패널에서 부족분을 확인하고 서버 증빙 기록으로 일별 실적을 관리하세요.','report')+
 '</div>';
 var evidence=details('사용자 제공 KPI 수정 · 출처 명시 (필요할 때만 펼치기)',[
 input('orders','현재 순주문수','number','6'),input('revenue','실제 판매액 (원)','number','172200'),
@@ -81,7 +80,7 @@ input('marginRate','제공 순이익률 (%)','number','5'),input('impressions','
 input('clicks','30일 클릭','number','620'),input('conversions','광고전환','number','5'),
 input('evidenceUrl','주문/광고 증빙 링크 또는 설명','textarea','비공개 고객정보는 입력하지 마세요')
 ].join(''));
-root.innerHTML=css+'<div class="ex-dashboard">'+intro+cards+warning+'<div class="ex-split">'+bars+funnel+'</div><div class="ex-split">'+runbook+live+'</div>'+rubrics+evidence+
+root.innerHTML=css+'<div class="ex-dashboard">'+intro+cards+warning+'<div class="ex-split">'+funnel+live+'</div><div class="ex-split">'+runbook+'<div class="ex-panel"><h3>정량 과제 성취도</h3><div class="ex-row"><span>판매 목표 (순주문)</span><b>'+percent(o,100)+'</b></div><div class="ex-row"><span>미달 순주문</span><b>'+nice(g)+'건</b></div><div class="ex-row"><span>검증 실적</span><span class="ex-tag warn">거래원장 검증 필요</span></div><p class="ex-mini">평가 기준은 배점 합계 100점이지만 성적은 자동 판정할 수 없습니다. 아래 증빙 진척률은 판매자 인증 후 DB 자료로 계산합니다.</p></div></div>'+bars+rubrics+evidence+
 '<div class="ex-top" style="margin-top:16px"><div class="ex-links"><a href="https://ahky900-art.github.io/advertisement/agent.html" target="_blank" rel="noopener">AI 판매대행 에이전트</a><a href="https://github.com/ahky900-art/advertisement" target="_blank" rel="noopener">GitHub 코드 · 시연 근거</a></div><div><button type="button" class="ex-btn" id="exPrint">보고서 화면 인쇄</button> <button type="button" class="ex-btn ghost" id="exExport">증빙 JSON 백업</button></div></div>'+
 '<div class="ex-footertext" id="exNotice">이 대시보드는 제공된 실적을 시각화하고 연결된 운영 기능으로 이동합니다. 실제 주문/발주/네이버 광고 변경은 연결된 원본 계정에서 검증 후 보고서에 기재해야 합니다. 10–15페이지 Word 최종보고서와 실제 시연 영상은 별도 제출물입니다.</div></div>';
 root.querySelectorAll('[data-ex]').forEach(function(el){el.value=available(el.dataset.ex)?data[el.dataset.ex]:'';el.addEventListener('change',function(){data[el.dataset.ex]=el.value;store();render();loadLive();});});
