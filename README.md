@@ -89,3 +89,30 @@ flowchart TD
 ---
 
 <sub>Portfolio note · 구현된 API 경로, 스냅샷 데이터, 샘플 지표, 화면 데모를 구분해 기술합니다.</sub>
+
+
+## 8. IMEN491W Final Report (2026-12-13 v2) — 증빙 및 제출 패키지
+
+대시보드 사이드바 **최종보고서 점검**에서는 평가 기준 1–8을 독립적으로 기록·점검합니다.
+
+| 항목 | 구현된 보조 기능 | 실제 제출 시 별도 필요한 자료 |
+|---|---|---|
+| 1 KPI (20%) | Baseline/Final 입력, 순이익·CTR·CVR·광고 ROAS 계산 | 실제 순주문·취소/반품·정산·광고 귀속매출 |
+| 2 Weekly Timeline (15%) | Week 1–4 성과·병목·피벗 기록 | 4건의 주간 보고서 및 실제 정산 근거 |
+| 3 Sourcing (10%) | 단위 이익/배송 SLA/공급사/경쟁가격 기록 | 검색량·시장가격 수집 날짜 및 출처 |
+| 4 Funnel Log (20%) | 노출·CTR·CVR·AOV, 4회 전후 기록 | 각각 2–4일 전후 측정, 실행 증빙 |
+| 5 Agent Architecture (15%) | Connectors→정량 로직→LLM→승인 흐름 점검 | 실제 외부 쓰기/승인 API 실행 로그 |
+| 6 Ad & Token Economics (10%) | 단위 공헌이익, BE ROAS, CPC, LLM 비용 기입 | 실측 결제/토큰·광고비·인건비 절감 |
+| 7 Reproducibility (10%) | Docker/env/schema/seed/manual 및 체크리스트 | 3–5분 실제 영상, 화면 캡처, E2E 실행 검증 |
+| 8 7-Day Sprint (조건부 필수) | 100건 잔여 계산, 7일 목표·실적 기록 | KPI 미달 시 12/14 계획 + 12/21 결과 제출 |
+
+### Repository files
+- [Configuration example](.env.example)
+- [Local Docker example](docker-compose.yml) · [Dockerfile](Dockerfile)
+- [Reference DB schema](schema.sql) · [Synthetic seed records](seed.sql)
+- [Operator guide](OPERATOR_GUIDE.md)
+- [3–5 minute video shooting plan](docs/WALKTHROUGH.md)
+
+**중요:** 새 증빙 기록은 브라우저 `localStorage`에만 저장되며 자동으로 API·DB로 전송되지 않습니다. 사용자는 JSON 백업과 Markdown 초안 내보내기를 이용해 자료를 보존해야 합니다. **Markdown은 최종 제출용 10–15쪽 Word 문서가 아닙니다.** 실제 자료·주석·스크린샷을 검증하여 Word로 작성해야 합니다.
+
+**구현 수준의 한계:** `main` 브랜치의 `agent-api/main.py`에는 읽기 전용 상품 조회 및 AI 채팅 중심의 엔드포인트만 확인됩니다. 프런트엔드의 게시·승인 버튼이 실제 Render 배포 백엔드에 작동한다고 주장할 수 없습니다. 판매자 승인 → 외부 등록·광고 변경 → 성공 응답의 End-to-End 증빙은 별도 검증이 필요합니다. 샘플 DB는 설명용이며 운영 DB 자동 연결이 아닙니다.
