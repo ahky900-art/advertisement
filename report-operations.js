@@ -85,7 +85,7 @@ const rubricAction={
  2:{kind:'weekly',hint:'Week 1~4 각각 누적 실적·병목·피벗을 기록하고 주간 보고서의 근거 링크를 등록하세요.'},
  3:{kind:'sourcing',hint:'SKU의 공급가·배송 리드타임·검색량·경쟁가격과 관측일을 기록하고 실제 관측 URL을 첨부하세요.'},
  4:{kind:'iteration',hint:'서로 다른 기간의 실제 변경 전후 노출·클릭·전환을 최소 3회 기록하고 가능하면 4회차까지 등록하세요.'},
- 5:{kind:'agent_run',hint:'SNS 자동화에서 10개 생성 → 게시 준비 → 판매자 승인 → 실제 API 결과를 확인한 뒤 외부 ID를 기록하세요.',page:'publishing'},
+ 5:{kind:'agent_run',hint:'상품추천 탭에서 AI 상품명·이미지 프롬프트 생성 → 검토함 저장을 실행하세요. 외부 상품등록·Instagram 게시 성공을 주장하려면 판매자 승인 후 채널 API 성공 ID를 확인하세요.',page:'recommendations'},
  6:{kind:'token_cost',hint:'실제 청구 토큰과 비용, 원가·광고비, 최적화 전후 성과 및 절약 시간을 근거와 함께 등록하세요.'},
  7:{kind:'other',hint:'실제 3~5분 시연 영상 URL을 등록하고 Docker·배포·실행 성공 로그를 증빙하세요.'}
 };
@@ -102,7 +102,7 @@ const implementedFeatures=[
  {id:2,checks:[['주차 기록 입력',true],['PostgreSQL 주간 이력',true],['주차별 차트',true],['기존 주간보고서 자동 추출',false]]},
  {id:3,checks:[['스마트스토어 상품 조회 경로',true],['공급사·시장분석 탭',true],['소싱 비교 자료 저장',true],['공급사 재고·배송 자동 교차검증',false]]},
  {id:4,checks:[['광고 30일 API 조회',true],['CTR/CVR 계산',true],['전후 실험 기록·차트',true],['실험 전후 자동 귀속검증',false],['광고 예산 자동 최적화',false]]},
- {id:5,checks:[['AI 10개 SNS 콘텐츠 묶음 생성',true],['캡션 중복 생성 없이 게시 초안 연결',true],['승인 대기열·실행 API 코드',true],['상품 등록 요청 경로',true],['실제 외부 게시 성공 검증',false]]},
+ {id:5,checks:[['AI 10개 SNS 콘텐츠 묶음 생성',true],['상품추천 탭·상품 API 조회 및 추천 규칙',true],['상품명·상세문구·이미지 프롬프트 자동 생성',true],['생성 초안 검토함·서버 저장 API',true],['캡션 중복 생성 없이 SNS 게시 초안 연결',true],['승인 대기열·외부 실행 API 코드',true],['실제 외부 게시 성공 검증',false]]},
  {id:6,checks:[['공헌이익·BE ROAS·CPC 계산',true],['30일 광고 손절 권고',true],['토큰 비용 기록',true],['실제 사용 토큰 자동 청구내역 수집',false]]},
  {id:7,checks:[['Docker·환경변수 예제',true],['운영 가이드·샘플 스키마',true],['GitHub Actions 테스트',true],['Word 보고서 생성 API',true],['최종 영상·독립 재현 증빙',false]]}
 ];
@@ -139,7 +139,7 @@ function renderRubric(r,unavailable=false){
      '<div class="rp-done">기록 기준 충족 · 실제 원본과의 최종 대조는 별도 필요</div>')+
    '<div style="font-size:11px;color:#73849b;line-height:1.6;margin-top:6px">'+esc(action.hint)+'</div>'+
    '<div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:8px"><button type="button" data-rp-fix="'+q.id+'">남은 항목 보완</button>'+
-   (action.page?'<button type="button" data-rp-open="'+action.page+'">SNS 자동화 열기</button>':'')+'</div></article>';
+   (action.page?'<button type="button" data-rp-open="'+action.page+'">상품추천 실행</button>':'')+'</div></article>';
  }).join('');
  target.innerHTML=cards;
  const weighted=Math.round(implPoints*10)/10;
