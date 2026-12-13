@@ -844,8 +844,9 @@ class ProductPublishDraftInput(BaseModel):
 class SocialPublishDraftInput(BaseModel):
     media_type: str = Field(pattern="^(IMAGE|REELS)$")
     media_url: str = Field(min_length=12, max_length=2000)
-    brief: str = Field(min_length=1, max_length=3000)
-    verified_facts: str = Field(min_length=1, max_length=8000)
+    brief: str = Field(default="", max_length=3000)
+    verified_facts: str = Field(default="", max_length=8000)
+    prewritten_caption: str | None = Field(default=None, min_length=1, max_length=2200)
     rationale: str = Field(default="AI SNS 게시물 초안", max_length=1000)
 
 def require_publish_token(authorization: str = ""):
@@ -1239,26 +1240,31 @@ def create_product_publish_draft(req: ProductPublishDraftInput, authorization: s
 @app.post("/agent/publishing/social-drafts")
 def create_social_publish_draft(req: SocialPublishDraftInput, authorization: str = Header(default="")):
     require_publish_token(authorization)
-    if not llm_configured():
-        raise HTTPException(status_code=503, detail="AI 모델 API 키와 모델명이 설정되지 않았습니다.")
     if not req.media_url.startswith("https://"):
         raise HTTPException(status_code=400, detail="Instagram 미디어 URL은 공개 HTTPS 주소여야 합니다.")
-    try:
-        response = llm_chat_completion(
-            llm_model(),
-            [
-                {"role":"system","content":"한국 과메기 브랜드의 Instagram 카피라이터. 사용자가 제공한 사실만 사용하고, 확인되지 않은 산지·원산지·효능·재고·배송·가격·후기·품질 주장을 만들지 않는다. 과장 광고를 피하고 짧고 구매 행동이 분명한 한국어 캡션과 관련 해시태그를 작성한다."},
-                {"role":"user","content":json.dumps({"brief":req.brief,"verified_facts":req.verified_facts,"media_type":req.media_type},ensure_ascii=False)}
-            ]
-        )
-        caption = ((response.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
-        caption = caption.strip()
-        if not caption:
-            raise ValueError("AI 캡션이 비어 있습니다.")
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail="AI SNS 캡션 생성 실패: " + type(exc).__name__) from exc
+    if not req.prewritten_caption and not req.brief.strip():
+        raise HTTPException(status_code=400, detail="이미 생성된 캡션을 선택하거나 콘텐츠 주제를 입력하세요.")
+    # Generated batch captions can be reused without paying for a second AI call.
+    if req.prewritten_caption:
+        caption = req.prewritten_caption.strip()
+    else:
+        if not llm_configured():
+            raise HTTPException(status_code=503, detail="AI 모델 API 키와 모델명이 설정되지 않았습니다.")
+        try:
+            response = llm_chat_completion(
+                llm_model(),
+                [
+                    {"role":"system","content":"한국 과메기 브랜드의 Instagram 카피라이터. 사용자가 제공한 사실만 사용하고, 확인되지 않은 산지·원산지·효능·재고·배송·가격·후기·품질 주장을 만들지 않는다. 과장 광고를 피하고 짧고 구매 행동이 분명한 한국어 캡션과 관련 해시태그를 작성한다."},
+                    {"role":"user","content":json.dumps({"brief":req.brief,"verified_facts":req.verified_facts,"media_type":req.media_type},ensure_ascii=False)}
+                ]
+            )
+            caption = (((response.get("choices") or [{}])[0].get("message") or {}).get("content") or "").strip()
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail="AI SNS 캡션 생성 실패: " + type(exc).__name__) from exc
+    if not caption or len(caption) > 2200:
+        raise HTTPException(status_code=400, detail="Instagram 캡션은 1~2,200자여야 합니다.")
     draft_id = save_publish_draft("instagram", {"media_type":req.media_type,"media_url":req.media_url,"caption":caption,"verified_facts":req.verified_facts}, req.rationale)
-    return {"draft_id":draft_id,"status":"pending_approval","caption":caption,"message":"캡션 초안이 저장되었습니다. 공개 HTTPS 미디어 URL과 문구를 확인한 뒤 승인해야 게시됩니다."}
+    return {"draft_id":draft_id,"status":"pending_approval","caption":caption,"reused_generated_content":bool(req.prewritten_caption),"message":"게시 초안을 저장했습니다. 판매자 승인 전에는 외부 Instagram에 게시하지 않습니다."}
 
 @app.get("/agent/publishing/drafts")
 def list_publish_drafts(status: str = Query(default="pending"), authorization: str = Header(default="")):
