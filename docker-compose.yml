@@ -1,4 +1,22 @@
+# One-command local demo: static website + two API services + PostgreSQL.
+# No seller credentials are bundled; Naver/Meta operations require own authorized keys.
 services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-advertisement}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-demo-only}
+      POSTGRES_DB: ${POSTGRES_DB:-advertisement}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-advertisement} -d ${POSTGRES_DB:-advertisement}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    volumes:
+      - report_db:/var/lib/postgresql/data
+      - ./schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+      - ./seed.sql:/docker-entrypoint-initdb.d/02_seed.sql:ro
   ads-api:
     build: .
     ports:
@@ -6,13 +24,29 @@ services:
     env_file:
       - path: .env
         required: false
+  agent-api:
+    build:
+      context: .
+      dockerfile: agent-api/Dockerfile
+    ports:
+      - "8001:8001"
+    env_file:
+      - path: .env
+        required: false
     environment:
-      NAVER_SA_API_KEY: ${NAVER_SA_API_KEY:-}
-      NAVER_SA_SECRET_KEY: ${NAVER_SA_SECRET_KEY:-}
-      NAVER_SA_CUSTOMER_ID: ${NAVER_SA_CUSTOMER_ID:-}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-advertisement}:${POSTGRES_PASSWORD:-local-demo-only}@postgres:5432/${POSTGRES_DB:-advertisement}
+      NAVER_ADS_API_BASE: http://ads-api:8000
+      CORS_ORIGINS: http://localhost:8080,https://ahky900-art.github.io
+    depends_on:
+      postgres:
+        condition: service_healthy
+      ads-api:
+        condition: service_started
   frontend:
     image: nginx:alpine
     ports:
       - "8080:80"
     volumes:
       - ./:/usr/share/nginx/html:ro
+volumes:
+  report_db:
