@@ -23,6 +23,7 @@ jobs:
         run: |
           node --check final-report.js
           node --check report-operations.js
+          node --check product-recommendations.js
           node --check instagram-data.js
       - name: Verify report calculations and input validation
         run: python -m unittest discover -s tests -v
