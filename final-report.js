@@ -60,20 +60,7 @@ var live='<div class="ex-panel"><h3>서비스 연결 · 실시간 상태</h3>'+
 var runbook='<div class="ex-panel"><h3>실행 워크플로 · 실제 API 연동</h3><div class="ex-flow"><span>상품 설명·검증 사실</span><b>→</b><span>Gemini 콘텐츠 생성<br>(10개 단위)</span><b>→</b><span>캡션 선택 + 미디어 URL</span><b>→</b><span>판매자 승인 대기열</span><b>→</b><span>Meta Graph API 게시</span></div>'+
 '<p class="ex-mini">게시 전 승인 필수. 상품 등록은 네이버 Commerce API 별도 승인 경로입니다. 실제 게시에는 Meta 비즈니스 권한·공개 HTTPS 파일·승인 토큰이 필요합니다.</p>'+
 '<button class="ex-btn" type="button" data-ex-action="publishing">생성 · 게시 승인 화면 열기</button></div>';
-var rubrics='<h3 class="ex-headline">최종보고서 평가 요소 · 구현/증빙 상태</h3><div class="ex-eval">'+
-section(1,'Executive Summary / KPI','20%','대시보드 작동','6건 / 100건, 매출 172,200원, 추정 순이익 8,610원 및 퍼널 성과 자동 계산','report')+
-section(2,'Weekly Progress','15%','증빙 필요','W13 콘텐츠 게시물 +3건·주문 +3건 보고 기록은 있으나 Week 1~4 순이익 원장·주간 보고서 검증은 필요','report',
-details('Week 1–4 기록 보완',input('weeklyNotes','주간 실적 · 마일스톤 · 병목 · 피벗','textarea','실제 보고서에 근거한 내용만 입력')))+
-section(3,'Market Discovery / Sourcing','10%','부분 작동','상품 분석 10미 30,000원·20미 44,000원·도시락 19,000원. 공급사·경쟁품 검색은 별도 API 상태 확인 필요','products')+
-section(4,'Funnel / 3–4 Iterations','20%','증빙 필요','광고 CTR·CVR 자동 계산. 실제 변화 조치와 2–4일 전후 비교 3~4회 로그는 추가 기록 필요','ads',
-details('실제 실험 로그',input('funnelLog','썸네일·키워드·쿠폰·상세페이지 개선 전/후 로그','textarea','실행일 / Before / After / Result / 외부 영향')))+
-section(5,'AI Agent & Approval','15%','조건부 작동','AI 카피·SNS 묶음 생성은 API 구현. 생성→승인대기→Meta/SmartStore 게시 API 경로 연결. 실제 외부 실행은 환경설정·계정 승인 필요','publishing')+
-section(6,'Ad / Token Economics','10%','계산 작동','마진이 확정되면 손익분기 ROAS·광고 상한 계산 가능. 5% 순이익률만으로는 광고 전 공헌이익 미확정','ads',
-details('광고 전 원가 구조를 입력하면 BE ROAS 계산',input('grossMargin','광고 전 공헌이익률 (%)','number','원가·배송·수수료 반영')+input('marketingCvr','예상 구매전환율 (%)','number','광고전환/클릭')+'<div id="exRoasCalc" class="ex-note"></div>'))+
-section(7,'Deployment & Reproducibility','10%','실행 검증 필요','Docker · env example · schema · seed · 운영 가이드·시연 계획 GitHub 구비, 타 환경 재현 및 실영상은 미검증','report',
-'<div class="ex-links"><a href="https://github.com/ahky900-art/advertisement/blob/main/OPERATOR_GUIDE.md" target="_blank" rel="noopener">Operator guide</a><a href="https://github.com/ahky900-art/advertisement/blob/main/docker-compose.yml" target="_blank" rel="noopener">Docker</a><a href="https://github.com/ahky900-art/advertisement/blob/main/docs/WALKTHROUGH.md" target="_blank" rel="noopener">시연 가이드</a></div>')+
-section(8,'7-Day Sprint · 조건부 필수','별도','목표 미달','100건 미달 시 7일 계획과 실적을 제출합니다. 위쪽의 작은 요약 패널에서 부족분을 확인하고 서버 증빙 기록으로 일별 실적을 관리하세요.','report')+
-'</div>';
+var rubrics='<div class="ex-panel" style="margin:14px 0"><h3>최종보고서 7개 평가항목 · 달성/미달</h3><p class="ex-mini">바로 위 <b>정량 증빙 충족도 막대그래프</b>에서 평가항목별 달성 여부와 미달 시 추가해야 할 증빙을 확인하세요. 판매 100건 목표는 본 평가 달성률에서 제외하고 별도 KPI로 유지합니다. 실제 이력 조회는 판매자 인증 후 가능합니다.</p></div>';
 var evidence=details('사용자 제공 KPI 수정 · 출처 명시 (필요할 때만 펼치기)',[
 input('orders','현재 순주문수','number','6'),input('revenue','실제 판매액 (원)','number','172200'),
 input('marginRate','제공 순이익률 (%)','number','5'),input('impressions','30일 노출','number','431983'),
