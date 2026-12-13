@@ -1,0 +1,18 @@
+services:
+  ads-api:
+    build: .
+    ports:
+      - "8000:8000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      NAVER_SA_API_KEY: ${NAVER_SA_API_KEY:-}
+      NAVER_SA_SECRET_KEY: ${NAVER_SA_SECRET_KEY:-}
+      NAVER_SA_CUSTOMER_ID: ${NAVER_SA_CUSTOMER_ID:-}
+  frontend:
+    image: nginx:alpine
+    ports:
+      - "8080:80"
+    volumes:
+      - ./:/usr/share/nginx/html:ro
