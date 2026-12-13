@@ -22,7 +22,7 @@ const css='<style>#reportOperations{margin:15px 0;background:#111d36;color:#ebf4
 const html='<div id="reportOperations"><h2>실행·증빙 데이터 센터 <span style="font-size:11px;color:#9ccbe9">Server API + PostgreSQL</span></h2><small>실제 주문 원장·광고 데이터와 판매자 수기 실적을 구분합니다. 인증 토큰은 브라우저에 저장되지 않습니다.</small>'+
 '<div class="rp-panel" style="margin-top:12px"><div class="rp-grid"><label>판매자 인증 토큰 (AGENT_ACTION_TOKEN)<input id="rpToken" type="password" autocomplete="off" placeholder="보고서 기록 조회·저장에 필요"></label><div><h3>서버 작업</h3><div class="rp-actions"><button id="rpConnect">기록 불러오기</button><button id="rpAds">30일 광고 조회</button><button id="rpGuardrail">손절 권고 계산</button></div></div></div><div class="rp-note" id="rpMessage">서버 인증 후 최신 증빙 기록과 실제 API 수치를 가져옵니다.</div></div>'+
 '<div class="rp-grid"><div class="rp-panel"><h3>1. 현재 KPI</h3><div id="rpKpi" class="rp-metrics"><div>주문<b>6/100</b></div><div>매출<b>172,200원</b></div><div>추정 순이익<b>8,610원</b></div></div><small id="rpKpiSource">판매자 제공 실적 · 미검증</small></div><div class="rp-panel"><h3>2. 주간 누적 주문</h3><div id="rpWeeks" class="rp-weekchart"><small>저장된 W1–W4 데이터 대기</small></div></div><div class="rp-panel"><h3>4. 퍼널 전후 실험</h3><div id="rpIterations" class="rp-raw">저장된 Before/After 실험이 없습니다.</div></div><div class="rp-panel"><h3>5. 판매자 승인 실행</h3><div id="rpPublishing" class="rp-raw">실제 DB 기록을 조회합니다.</div></div><div class="rp-panel"><h3>6. 광고 퍼널 · 30일</h3><div id="rpAdMetrics" class="rp-raw">네이버 광고 API 조회 전</div><div id="rpGuardrailResult" class="rp-note">광고 중단은 자동 실행하지 않습니다.</div></div><div class="rp-panel"><h3>8. Sprint 실적</h3><div id="rpSprint" class="rp-raw">100건 목표 대비 잔여 94건 / 하루 평균 13.43건 필요</div></div></div>'+
-'<div class="rp-panel"><h3>평가 항목별 증빙 영구 저장</h3><div class="rp-grid"><label>항목 선택<select id="rpKind">'+Object.entries(models).map(([k,v])=>'<option value="'+k+'">'+esc(v.name)+'</option>').join('')+'</select></label><label>출처<select id="rpSource"><option value="seller_provided">사용자 제공 (검증 전)</option><option value="smartstore_export">스마트스토어 내보내기</option><option value="coupang_export">쿠팡 내보내기</option><option value="naver_ads_export">네이버 광고 자료</option><option value="supplier_document">공급처 문서</option><option value="manual_platform_check">플랫폼 직접 조회</option></select></label><label>증빙 링크 (선택)<input id="rpEvidence" type="url" placeholder="https://..."></label></div><div id="rpForm" class="rp-form"></div><div class="rp-actions"><button id="rpPrefill">6건·172,200원 불러오기</button><button id="rpSave">서버에 증빙 저장</button><button id="rpExport">기록 JSON 다운로드</button></div><div id="rpRecords" class="rp-pills"></div></div>'+
+'<div class="rp-panel"><h3>평가 항목별 증빙 영구 저장</h3><div class="rp-grid"><label>항목 선택<select id="rpKind">'+Object.entries(models).map(([k,v])=>'<option value="'+k+'">'+esc(v.name)+'</option>').join('')+'</select></label><label>출처<select id="rpSource"><option value="seller_provided">사용자 제공 (검증 전)</option><option value="smartstore_export">스마트스토어 내보내기</option><option value="coupang_export">쿠팡 내보내기</option><option value="naver_ads_export">네이버 광고 자료</option><option value="supplier_document">공급처 문서</option><option value="manual_platform_check">플랫폼 직접 조회</option></select></label><label>증빙 링크 (선택)<input id="rpEvidence" type="url" placeholder="https://..."></label></div><div id="rpForm" class="rp-form"></div><div class="rp-actions"><button id="rpPrefill">6건·172,200원 불러오기</button><button id="rpSave">서버에 증빙 저장</button><button id="rpExport">기록 JSON 다운로드</button><button id="rpWord">8개 평가항목 Word 초안 생성</button></div><div id="rpRecords" class="rp-pills"></div></div>'+
 '<div class="rp-panel" style="margin-top:12px"><h3>6. 마진 · 손익분기 ROAS · 최대 CPC 계산</h3><div class="rp-form"><label>판매가<input id="rpPrice" type="number" value="30000"></label><label>상품 원가<input id="rpCogs" type="number"></label><label>실제 배송비<input id="rpShipping" type="number"></label><label>플랫폼 수수료<input id="rpFees" type="number"></label><label>포장·기타 가공비<input id="rpPack" type="number"></label><label>기타 변동비<input id="rpOther" type="number"></label><label>전환율 CVR(%)<input id="rpCvr" type="number" value="0.8"></label></div><button id="rpCalculate">손익분기 ROAS 계산</button><div id="rpEconomics" class="rp-note">확인된 원가·수수료를 모두 입력하세요. 빈값을 0으로 간주하지 않습니다.</div></div><div class="rp-note">이 화면의 저장/계산 기능은 평가용 증거 수집입니다. 실제 100건 달성, 실제 3–4회 실험과 3–5분 시연 영상은 운영 실적으로 입증해야 하며, 자동으로 평가 점수 100%가 되지는 않습니다.</div></div>';
 root.insertAdjacentHTML('beforeend',css+html);
 function say(v,fail=false){$('rpMessage').textContent=v;$('rpMessage').style.borderLeftColor=fail?'#ee8191':'#41debb';}
@@ -119,6 +119,22 @@ async function economics(){
 function bind(id,fn){
  $(id).addEventListener('click',async()=>{const b=$(id);b.disabled=true;try{await fn();}catch(e){say('실행 실패: '+e.message,true);}finally{b.disabled=false;}});
 }
+async function exportWord(){
+ if(!state.token)throw Error('보고서 다운로드에는 판매자 인증 토큰이 필요합니다.');
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),80000);
+ try {
+  say('서버의 실제 기록을 기준으로 Word 문서를 생성 중입니다.');
+  const r=await fetch(API+'/agent/report/export.docx',{headers:{Authorization:'Bearer '+state.token},signal:controller.signal,cache:'no-store'});
+  if(!r.ok){const e=await r.json().catch(()=>({}));throw Error(typeof e.detail==='string'?e.detail:'HTTP '+r.status);}
+  const blob=await r.blob();
+  if(blob.size<1000)throw Error('보고서 응답 파일이 너무 작습니다.');
+  const url=URL.createObjectURL(blob),a=document.createElement('a');
+  a.href=url;a.download='IMEN491W_Evidence_Based_Report.docx';a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1500);
+  say('Word 초안을 내려받았습니다. 10–15페이지 분량·실제 실행 증빙·원장 검증 여부를 제출 전 확인하세요.');
+ }finally{clearTimeout(timer);}
+}
 bind('rpConnect',async()=>{state.token=$('rpToken').value.trim();await summary();});
 bind('rpAds',ads);bind('rpGuardrail',guard);bind('rpSave',save);bind('rpExport',async()=>download());bind('rpCalculate',economics);
+bind('rpWord',exportWord);
 })();
