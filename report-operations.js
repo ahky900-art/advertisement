@@ -81,7 +81,7 @@ function navigateRubric(id){
  $('rpForm').scrollIntoView({behavior:'smooth',block:'center'});
  say('['+id+'번 보완] '+c.hint);
 }
-function renderRubric(r){
+function renderRubric(r, unavailable=false){
  const target=$('rpRubricRows'),totals=$('rpRubricTotals'),status=$('rpRubricStatus');
  if(!target||!totals||!status)return;
  let earned=0,completed=0,total=0,done=0;
@@ -89,7 +89,7 @@ function renderRubric(r){
   const results=q.checks.map(([label,fn])=>({label,ok:!!fn(r)}));
   const yes=results.filter(x=>x.ok).length;completed+=yes;total+=results.length;
   const value=q.weight*yes/results.length;earned+=value;
-  const percentage=Math.round(100*yes/results.length);if(yes===results.length)done++;
+  const percentage=Math.round(100*yes/results.length);if(!unavailable&&yes===results.length)done++;
   const missing=results.filter(x=>!x.ok).map(x=>x.label);
   const action=rubricAction[q.id];
   return '<div class="rp-rubric-item" style="margin:10px 0 15px;padding:11px;border-radius:8px;border:1px solid #3f5578">'+
@@ -104,10 +104,10 @@ function renderRubric(r){
  }).join('');
  target.innerHTML=rows;
  const coverage=Math.round(earned*10)/10;
- totals.innerHTML='<div><small>달성 판정 항목</small><b>'+done+'/7</b></div>'+
- '<div><small>배점 가중 근거 충족률</small><b>'+coverage.toFixed(1)+' / 100</b></div>'+
- '<div><small>증빙 기준 충족</small><b>'+completed+' / '+total+'</b></div>';
- status.textContent=(done===7?'7개 근거 구비 완료':'미달 '+(7-done)+'개 · 보완 가능')+' · 판매량 제외';
+ totals.innerHTML='<div><small>달성 판정 항목</small><b>'+(unavailable?'미확인':done+'/7')+'</b></div>'+
+ '<div><small>배점 가중 근거 충족률</small><b>'+(unavailable?'미확인':coverage.toFixed(1)+' / 100')+'</b></div>'+
+ '<div><small>증빙 기준 충족</small><b>'+(unavailable?'미확인':completed+' / '+total)+'</b></div>';
+ status.textContent=unavailable?'인증 후 달성/미달 판정 · 판매량 제외':(done===7?'7개 근거 구비 완료':'미달 '+(7-done)+'개 · 보완 가능')+' · 판매량 제외';
  target.querySelectorAll('[data-rp-fix]').forEach(el=>el.addEventListener('click',()=>navigateRubric(Number(el.dataset.rpFix))));
  target.querySelectorAll('[data-rp-open]').forEach(el=>el.addEventListener('click',()=>{if(typeof window.go==='function')window.go(el.dataset.rpOpen);else say('왼쪽 상품 및 SNS 콘텐츠 자동화 메뉴를 열어주세요.');}));
 }
@@ -199,4 +199,6 @@ async function exportWord(){
 bind('rpConnect',async()=>{state.token=$('rpToken').value.trim();await summary();});
 bind('rpAds',ads);bind('rpGuardrail',guard);bind('rpSave',save);bind('rpExport',async()=>download());bind('rpCalculate',economics);
 bind('rpWord',exportWord);
+// Show each rubric bar and required action before seller sign-in, without treating hidden records as failures.
+renderRubric({records:{},record_counts:{},publishing:{},kpi:null},true);
 })();
