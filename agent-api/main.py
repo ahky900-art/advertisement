@@ -10,6 +10,8 @@ from pydantic import BaseModel, Field
 app = FastAPI(title="AI Sales Agent API", version="0.2.1")
 from reporting import router as report_router
 app.include_router(report_router)
+from recommendations import router as recommendations_router
+app.include_router(recommendations_router)
 origins = list(dict.fromkeys([x.strip() for x in os.getenv("CORS_ORIGINS", "").split(",") if x.strip()] + ["https://ahky900-art.github.io", "http://localhost:8000"]))
 app.add_middleware(CORSMiddleware, allow_origins=origins, allow_credentials=False, allow_methods=["GET","POST"], allow_headers=["Content-Type","Authorization"])
 COMMERCE = "https://api.commerce.naver.com/external"
