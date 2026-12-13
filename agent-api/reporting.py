@@ -390,3 +390,30 @@ def economics(
             "recommendation":"예상 CVR과 광고 귀속 수익으로 입찰 상한 재검토",
             "source":"user_supplied_costs_unverified"}
 
+
+@router.get("/export.docx")
+def export_report_docx(authorization: str = Header(default="")):
+    """Download a source-labeled editable Word draft using persisted evidence.
+
+    The result is a draft, not proof of full rubric completion. To avoid
+    treating a failed external Ads API as zero, missing Ads stays unavailable.
+    """
+    seller_auth(authorization)
+    from report_export import build_final_report
+    from fastapi.responses import StreamingResponse
+    snapshot = summary(authorization)
+    ads = None
+    try:
+        ads = ads_30d(authorization)
+    except HTTPException:
+        pass
+    stream = build_final_report(snapshot, ads=ads)
+    return StreamingResponse(
+        stream,
+        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        headers={
+            "Content-Disposition": 'attachment; filename="IMEN491W_Evidence_Based_Report.docx"',
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff"
+        }
+    )
