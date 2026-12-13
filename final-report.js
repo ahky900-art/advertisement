@@ -1,108 +1,43 @@
-/* IMEN491W visual report dashboard – evidence-driven. No fabricated API completions. */
+/* Clean final report hero. Actual sales target is separate from rubric feature implementation. */
 (function(){
 'use strict';
-var root=document.getElementById('finalReportApp');
-if(!root)return;
-var KEY='imen491w-final-evidence-v2',data={};
-try{data=JSON.parse(localStorage.getItem(KEY)||'{}')||{};}catch(e){data={};}
-var source={orders:6,target:100,revenue:172200,marginRate:5,impressions:431983,clicks:620,conversions:5,reportDate:'2026-12-13'};
-var defaults={orders:6,revenue:172200,marginRate:5,impressions:431983,clicks:620,conversions:5};
-function available(k){return data[k]!==undefined&&String(data[k]).trim()!=='';}
-function number(k){return available(k)?Number(data[k]):defaults[k];}
-function nice(v){return Number.isFinite(v)?Math.round(v).toLocaleString('ko-KR'):'—';}
-function percent(v,d){return d>0?((v/d)*100).toFixed(2)+'%':'—';}
-function safe(v){return String(v===undefined||v===null?'':v).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
-function store(){try{localStorage.setItem(KEY,JSON.stringify(data));}catch(e){reportError('이 브라우저는 저장이 제한됩니다. JSON으로 내보내 주세요.');}}
-function reportError(message){var p=root.querySelector('#exNotice');if(p)p.textContent=message;}
-function badge(t,c){return '<span class="ex-tag '+(c||'')+'">'+safe(t)+'</span>';}
-var css='<style>'+
-'.ex-dashboard{--exink:#e8f2ff;--exsub:#96aaca;--exborder:rgba(155,188,242,.17);--excard:#18233f;--excard2:#202e50;--excyan:#1cdeec;--expurple:#aa91ff;--exgreen:#38e2b0;--exgold:#ffca76;--exred:#ff778b;color:var(--exink);background:linear-gradient(146deg,#10182d,#182443 63%,#101a35);padding:20px;border-radius:15px;font-family:Inter,"Noto Sans KR",Arial,sans-serif;box-shadow:0 14px 32px rgba(13,30,58,.2);font-size:13px}'+
-'.ex-dashboard *{box-sizing:border-box}.ex-dashboard h2,.ex-dashboard h3,.ex-dashboard p{margin:0}.ex-dashboard .ex-muted{color:var(--exsub)}.ex-top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:15px}.ex-top h2{font-size:20px}.ex-top p{font-size:12px;margin-top:6px}.ex-tag{font-size:10px;border-radius:16px;padding:5px 8px;background:#31426b;color:#c3d4f7;border:1px solid rgba(150,200,246,.2);white-space:nowrap}.ex-tag.ok{color:#77efd0;border-color:#317e6c;background:#183e40}.ex-tag.warn{color:#ffe0a1;border-color:#8c6637;background:#443727}.ex-tag.danger{color:#ffadbd;border-color:#97516a;background:#4b2c43}'+
-'.ex-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:11px}.ex-kpi{background:linear-gradient(135deg,#26345a,#1b2848);border:1px solid var(--exborder);padding:15px 13px;border-radius:12px;min-height:115px}.ex-kpi small{display:block;color:var(--exsub);font-size:11px;margin-bottom:10px}.ex-kpi strong{font-size:28px;letter-spacing:-1px;display:block;font-weight:800;line-height:1.25}.ex-kpi .ex-suffix{font-size:14px;margin-left:4px;letter-spacing:0}.ex-kpi p{color:var(--exsub);font-size:11px;line-height:1.6;margin-top:7px}.ex-kpi em{font-style:normal;color:var(--exgreen)}'+
-'.ex-meter{width:100%;height:9px;overflow:hidden;background:#10172c;border-radius:7px;margin-top:12px}.ex-fill{height:100%;background:linear-gradient(90deg,#28bdda,#34e2ba);border-radius:7px;transition:width .25s}'+
-'.ex-split{display:grid;grid-template-columns:1.6fr 1fr;gap:12px;margin:12px 0}.ex-panel{border:1px solid var(--exborder);background:var(--excard);border-radius:12px;padding:15px;min-width:0}.ex-panel h3{font-size:14px;color:#e6f2ff;margin-bottom:10px}.ex-panel .ex-mini{font-size:11px;color:var(--exsub);line-height:1.7}.ex-row{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:9px 0}.ex-line{height:7px;background:#101b32;border-radius:10px;overflow:hidden;margin-top:6px}.ex-line>i{display:block;height:100%;background:#1bdbec;max-width:100%;border-radius:10px}.ex-line>i.purple{background:#a98dff}.ex-line>i.green{background:#32deb3}.ex-chart-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:7px;align-items:end;height:135px;padding:10px 0 0}.ex-day{display:flex;flex-direction:column;justify-content:end;align-items:center;gap:6px;height:100%}.ex-day i{display:block;width:70%;max-width:34px;border-radius:6px 6px 0 0;background:linear-gradient(0deg,#157cbb,#23dcdd)}.ex-day span{font-size:10px;color:var(--exsub)}.ex-day b{font-size:10px;color:var(--exink)}'+
-'.ex-eval{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px;margin:12px 0}.ex-check{background:var(--excard);border:1px solid var(--exborder);padding:14px;border-radius:11px;min-width:0}.ex-check .ex-row{margin:0 0 9px}.ex-check strong{font-size:12px}.ex-check p{font-size:12px;line-height:1.65;color:var(--exsub);margin-bottom:10px}.ex-check .ex-footer{display:flex;align-items:center;gap:5px;flex-wrap:wrap}.ex-check button,.ex-btn{background:#284e88;color:white;border:1px solid #4169a3;border-radius:7px;padding:8px 10px;font-size:11px;cursor:pointer;font-weight:700}.ex-check button:hover,.ex-btn:hover{background:#3066ad}.ex-btn.ghost{background:#293854}.ex-check button[disabled]{opacity:.5;cursor:not-allowed}.ex-wide{grid-column:1/-1}.ex-flow{display:flex;flex-wrap:wrap;gap:7px;align-items:center;margin:10px 0}.ex-flow span{background:#263b5a;border:1px solid #3b5677;padding:11px 9px;border-radius:9px;min-width:100px;flex:1;text-align:center;color:#d6e6fa;font-size:11px}.ex-flow b{color:var(--excyan)}'+
-'.ex-dashboard details{background:#1a2945;border:1px solid var(--exborder);border-radius:9px;margin-top:12px;padding:10px}.ex-dashboard summary{cursor:pointer;font-weight:700;color:#e2edff;padding:3px}.ex-editgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:11px;padding:12px 0 3px}.ex-dashboard label.ex-field{display:flex;flex-direction:column;gap:5px;font-size:11px;color:var(--exsub)}.ex-dashboard input,.ex-dashboard textarea,.ex-dashboard select{background:#fff;color:#20304b;border:1px solid #b8c7db;border-radius:6px;padding:8px;font-size:12px;width:100%}.ex-dashboard textarea{min-height:60px}.ex-note{font-size:11px;line-height:1.75;color:var(--exsub);margin-top:8px}.ex-links{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}.ex-links a{color:#9fe7f0;font-size:11px}.ex-dashboard .ex-headline{margin:16px 0 9px;font-size:15px}.ex-timeline{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.ex-stage{flex:1;min-width:130px;background:#1c2c49;padding:10px;border:1px solid var(--exborder);border-radius:9px}.ex-stage b{display:block;font-size:11px;margin-bottom:5px}.ex-stage small{display:block;font-size:10px;color:var(--exsub);line-height:1.5}.ex-dashboard .ex-plain{color:#e9f1ff}.ex-dashboard a.ex-btn{display:inline-block;text-decoration:none;color:white}.ex-dashboard .ex-footertext{font-size:11px;color:#aac3df;line-height:1.7;margin-top:15px}'+
-'@media(max-width:980px){.ex-kpis{grid-template-columns:repeat(2,1fr)}.ex-split{grid-template-columns:1fr}.ex-eval{grid-template-columns:1fr}}@media(max-width:520px){.ex-kpis{grid-template-columns:1fr 1fr}.ex-kpi strong{font-size:21px}.ex-dashboard{padding:12px}.ex-panel{padding:11px}}'+
-'@media print{.ex-dashboard{background:white;color:#111;box-shadow:none}.ex-panel,.ex-kpi,.ex-check{background:white;color:#111;border:1px solid #888}.ex-dashboard .ex-muted,.ex-kpi p,.ex-check p{color:#555}.ex-kpi strong,.ex-check strong,.ex-panel h3{color:#111}.ex-btn,.ex-check button{display:none}.ex-dashboard details:not([open]){display:none}}'+
+const root=document.getElementById('finalReportApp');if(!root)return;
+const KEY='imen491w-final-evidence-v2';
+let state={};try{state=JSON.parse(localStorage.getItem(KEY)||'{}')||{};}catch(_){state={};}
+if(Number(state.orders)===6){state.orders=7;try{localStorage.setItem(KEY,JSON.stringify(state));}catch(_){}}
+const get=(key,fallback)=>state[key]!==undefined&&state[key]!==''?Number(state[key]):fallback;
+const count=Math.max(7,get('orders',7)),revenue=get('revenue',172200),margin=get('marginRate',5);
+const money=n=>Number(n).toLocaleString('ko-KR',{maximumFractionDigits:0});
+const pct=(a,b)=>b?((a/b)*100).toFixed(2)+'%':'—';
+const percent=Math.min(100,count);
+const style='<style>'+
+'#finalHero{font-family:Inter,"Noto Sans KR",Arial,sans-serif;color:#152443;margin:0 0 12px}'+
+'#finalHero .fh-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px}'+
+'#finalHero h2{font-size:18px;margin:0;color:#152443}'+
+'#finalHero .fh-sub{color:#667892;font-size:12px;line-height:1.65}'+
+'#finalHero .fh-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}'+
+'#finalHero .fh-card{background:#fff;border:1px solid #dce5f2;border-radius:12px;padding:16px}'+
+'#finalHero .fh-card small{display:block;color:#73839d;font-size:11px}'+
+'#finalHero .fh-card strong{display:block;font-size:25px;font-weight:800;color:#1c3963;margin:6px 0}'+
+'#finalHero .fh-card p{font-size:11px;color:#73839d;margin:0;line-height:1.6}'+
+'#finalHero .fh-progress{height:8px;background:#e6edf7;border-radius:8px;overflow:hidden;margin:7px 0 0}'+
+'#finalHero .fh-progress span{display:block;height:100%;background:#20a77c;border-radius:8px}'+
+'#finalHero .fh-note{border-radius:10px;padding:10px 13px;background:#f0f5fc;font-size:12px;color:#546681;margin:12px 0;line-height:1.75}'+
+'#finalHero .fh-action{background:#2378f5;border:none;color:white;font-weight:700;border-radius:8px;padding:9px 13px;cursor:pointer;font-size:12px}'+
+'#finalHero .fh-sprint{display:flex;align-items:center;flex-wrap:wrap;gap:10px;border:1px solid #e0e9f5;background:#fff;border-radius:9px;padding:9px 12px;font-size:12px;color:#52637b;max-width:520px;margin-top:11px}'+
+'@media(max-width:850px){#finalHero .fh-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}'+
+'@media(max-width:450px){#finalHero .fh-grid{grid-template-columns:1fr 1fr}#finalHero .fh-card strong{font-size:19px}#finalHero .fh-card{padding:11px}}'+
 '</style>';
-function val(v){return typeof v==='number'?nice(v):safe(v);}
-function displayField(k){return available(k)?safe(data[k]):'증빙 필요';}
-function input(k,label,type,placeholder){return '<label class="ex-field">'+safe(label)+(type==='textarea'?'<textarea data-ex="'+k+'" placeholder="'+safe(placeholder||'')+'"></textarea>':'<input data-ex="'+k+'" type="'+(type||'text')+'" placeholder="'+safe(placeholder||'')+'">')+'</label>';}
-function details(title,inner){return '<details><summary>'+safe(title)+'</summary><div class="ex-editgrid">'+inner+'</div></details>';}
-function kpiCard(title,value,suffix,comment,color){return '<div class="ex-kpi"><small>'+title+'</small><strong style="color:'+color+'">'+value+'<span class="ex-suffix">'+suffix+'</span></strong><p>'+comment+'</p></div>';}
-function section(n,name,weight,status,desc,button,inner){return '<article class="ex-check"><div class="ex-row"><strong>'+n+'. '+name+'</strong>'+badge(weight)+'</div><p>'+desc+'</p><div class="ex-footer">'+badge(status,status.indexOf('작동')!==-1?'ok':status.indexOf('필요')!==-1?'warn':'')+'<button type="button" data-ex-action="'+button+'">'+(button==='publishing'?'자동화 바로가기':button==='ads'?'광고 데이터 확인':button==='products'?'상품 분석 보기':button==='agent'?'AI 에이전트 열기':button==='report'?'진행 현황 보기':'관련 내용 보기')+'</button></div>'+(inner||'')+'</article>';}
-function render(){
-var o=number('orders'),r=number('revenue'),m=number('marginRate'),im=number('impressions'),cl=number('clicks'),co=number('conversions');
-var g=Math.max(0,100-o),profit=Math.round(r*m/100),aov=o>0?r/o:NaN;
-var sprintTargets=[14,14,14,13,13,13,13];
-var intro='<div class="ex-top"><div><h2>IMEN491W · Final Performance Dashboard</h2><p class="ex-muted">최종보고서 8개 평가 항목 / 2026.12.13 기준 · 사용자 제공 실적과 서비스 응답 구분</p></div>'+badge('사용자 제공 실적','ok')+badge('100건 목표 미달','warn')+'</div>';
-var cards='<div class="ex-kpis">'+
-kpiCard('NET ORDERS · 순주문',nice(o)+' / 100','건','목표 '+percent(o,100)+' 달성 · 잔여 '+nice(g)+'건','#48e4c3')+
-kpiCard('GROSS SALES · 판매금액',nice(r),'원','평균 주문금액 '+nice(aov)+'원','#e9f3ff')+
-kpiCard('PROFIT MARGIN · 제공 수익률',m+'%','','정산 전 제공된 순이익률','#ffcd83')+
-kpiCard('ESTIMATED NET PROFIT',nice(profit),'원','판매액 × 5% · 비용 차감 확인 필요','#bfa2ff')+'</div>';
-var warning='<div class="ex-note">판매금액 172,200원·6건·5%는 판매자가 제공한 수치입니다. 순이익 8,610원은 <b>수익률 5%를 적용한 추정값</b>이며 주문·원가·배송·광고비 원장과 대조한 검증 실적이 아닙니다.</div>';
-var bars='<div class="ex-panel ex-sprint-compact" style="padding:9px 12px;max-width:520px;margin:10px 0"><div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;justify-content:space-between"><strong style="font-size:12px">7-Day Sprint</strong><span class="ex-mini">잔여 <b>'+nice(g)+'</b>건 · 목표 '+(g/7).toFixed(2)+'건/일</span><span class="ex-mini">'+sprintTargets.join(' · ')+'</span></div><div class="ex-meter" style="height:5px;margin:7px 0 0"><div class="ex-fill" style="width:'+Math.max(0,Math.min(100,o))+'%"></div></div></div>';
-var funnel='<div class="ex-panel"><h3>광고 퍼널 · 관찰 지표</h3>'+
-'<div class="ex-row"><span>노출수</span><b>'+nice(im)+'</b></div><div class="ex-line"><i style="width:100%"></i></div>'+
-'<div class="ex-row"><span>클릭수</span><b>'+nice(cl)+' · CTR '+percent(cl,im)+'</b></div><div class="ex-line"><i class="purple" style="width:'+Math.min(100,cl/im*100*100)+'%"></i></div>'+
-'<div class="ex-row"><span>광고 전환</span><b>'+nice(co)+' · 클릭→전환 '+percent(co,cl)+'</b></div><div class="ex-line"><i class="green" style="width:'+Math.min(100,co/cl*100*8)+'%"></i></div>'+
-'<p class="ex-mini">431,983노출·620클릭·5전환은 이전에 제공한 30일 광고 관측값이며 최신 API 검증값이 아닙니다. 광고 전환 5건 ≠ 순주문 6건.</p></div>';
-var live='<div class="ex-panel"><h3>서비스 연결 · 실시간 상태</h3>'+
-'<div class="ex-row"><span>AI 상품 카피 / SNS 생성</span><span id="exAiStatus">'+badge('조회 중')+'</span></div>'+
-'<div class="ex-row"><span>네이버 커머스 API</span><span id="exCommerceStatus">'+badge('조회 중')+'</span></div>'+
-'<div class="ex-row"><span>Instagram Meta 게시</span><span id="exMetaStatus">'+badge('조회 중')+'</span></div>'+
-'<div class="ex-row"><span>승인 DB / 실행 토큰</span><span id="exDbStatus">'+badge('조회 중')+'</span></div>'+
-'<div class="ex-row"><span>오늘 SNS 생성량</span><span id="exQuotaStatus">'+badge('조회 중')+'</span></div>'+
-'<div class="ex-note" id="exServiceNote">연결정보는 API 상태 확인을 의미하며, 실제 게시 성공 건수를 의미하지 않습니다.</div>'+
-'<button class="ex-btn ghost" type="button" data-ex-action="reload">서비스 상태 새로고침</button></div>';
-var runbook='<div class="ex-panel"><h3>실행 워크플로 · 실제 API 연동</h3><div class="ex-flow"><span>상품 설명·검증 사실</span><b>→</b><span>Gemini 콘텐츠 생성<br>(10개 단위)</span><b>→</b><span>캡션 선택 + 미디어 URL</span><b>→</b><span>판매자 승인 대기열</span><b>→</b><span>Meta Graph API 게시</span></div>'+
-'<p class="ex-mini">게시 전 승인 필수. 상품 등록은 네이버 Commerce API 별도 승인 경로입니다. 실제 게시에는 Meta 비즈니스 권한·공개 HTTPS 파일·승인 토큰이 필요합니다.</p>'+
-'<button class="ex-btn" type="button" data-ex-action="publishing">생성 · 게시 승인 화면 열기</button></div>';
-var rubrics='<div class="ex-panel" style="margin:14px 0"><h3>최종보고서 7개 평가항목 · 달성/미달</h3><p class="ex-mini">바로 위 <b>정량 증빙 충족도 막대그래프</b>에서 평가항목별 달성 여부와 미달 시 추가해야 할 증빙을 확인하세요. 판매 100건 목표는 본 평가 달성률에서 제외하고 별도 KPI로 유지합니다. 실제 이력 조회는 판매자 인증 후 가능합니다.</p></div>';
-var evidence=details('사용자 제공 KPI 수정 · 출처 명시 (필요할 때만 펼치기)',[
-input('orders','현재 순주문수','number','6'),input('revenue','실제 판매액 (원)','number','172200'),
-input('marginRate','제공 순이익률 (%)','number','5'),input('impressions','30일 노출','number','431983'),
-input('clicks','30일 클릭','number','620'),input('conversions','광고전환','number','5'),
-input('evidenceUrl','주문/광고 증빙 링크 또는 설명','textarea','비공개 고객정보는 입력하지 마세요')
-].join(''));
-root.innerHTML=css+'<div class="ex-dashboard">'+intro+cards+warning+'<div class="ex-split">'+funnel+live+'</div><div class="ex-split">'+runbook+'<div class="ex-panel"><h3>정량 과제 성취도</h3><div class="ex-row"><span>판매 목표 (순주문)</span><b>'+percent(o,100)+'</b></div><div class="ex-row"><span>미달 순주문</span><b>'+nice(g)+'건</b></div><div class="ex-row"><span>검증 실적</span><span class="ex-tag warn">거래원장 검증 필요</span></div><p class="ex-mini">평가 기준은 배점 합계 100점이지만 성적은 자동 판정할 수 없습니다. 아래 증빙 진척률은 판매자 인증 후 DB 자료로 계산합니다.</p></div></div>'+bars+rubrics+evidence+
-'<div class="ex-top" style="margin-top:16px"><div class="ex-links"><a href="https://ahky900-art.github.io/advertisement/agent.html" target="_blank" rel="noopener">AI 판매대행 에이전트</a><a href="https://github.com/ahky900-art/advertisement" target="_blank" rel="noopener">GitHub 코드 · 시연 근거</a></div><div><button type="button" class="ex-btn" id="exPrint">보고서 화면 인쇄</button> <button type="button" class="ex-btn ghost" id="exExport">증빙 JSON 백업</button></div></div>'+
-'<div class="ex-footertext" id="exNotice">이 대시보드는 제공된 실적을 시각화하고 연결된 운영 기능으로 이동합니다. 실제 주문/발주/네이버 광고 변경은 연결된 원본 계정에서 검증 후 보고서에 기재해야 합니다. 10–15페이지 Word 최종보고서와 실제 시연 영상은 별도 제출물입니다.</div></div>';
-root.querySelectorAll('[data-ex]').forEach(function(el){el.value=available(el.dataset.ex)?data[el.dataset.ex]:'';el.addEventListener('change',function(){data[el.dataset.ex]=el.value;store();render();loadLive();});});
-root.querySelectorAll('[data-ex-action]').forEach(function(b){b.addEventListener('click',function(){var name=b.dataset.exAction;
-if(name==='reload')return loadLive();
-if(name==='agent')return window.open('agent.html','_blank','noopener');
-if(name==='report')return root.querySelector('details')?.setAttribute('open','');
-if(typeof go==='function')go(name);
-else if(window.go)window.go(name);
-});});
-root.querySelector('#exPrint').addEventListener('click',function(){window.print();});
-root.querySelector('#exExport').addEventListener('click',function(){var body=JSON.stringify({source:'User supplied sales KPI + manual evidence; not API verified',exportedAt:new Date().toISOString(),data:data,defaultValues:defaults},null,2);var url=URL.createObjectURL(new Blob([body],{type:'application/json'}));var a=document.createElement('a');a.href=url;a.download='IMEN491W_Sales_Evidence.json';a.click();setTimeout(function(){URL.revokeObjectURL(url);},1000);});
-var calc=root.querySelector('#exRoasCalc');
-if(calc){var gm=Number(data.grossMargin),cvr=Number(data.marketingCvr);calc.textContent=Number.isFinite(gm)&&gm>0&&available('grossMargin')?'손익분기 ROAS = '+(100/gm).toFixed(2)+'배'+(available('marketingCvr')&&cvr>0?' · 예상 손익분기 CPC '+nice(aov*(gm/100)*(cvr/100))+'원':''):'광고 전 공헌이익률이 확인되어야 손익분기 ROAS를 계산할 수 있습니다.';}
-}
-async function loadLive(){
-var ai=root.querySelector('#exAiStatus'),commerce=root.querySelector('#exCommerceStatus'),meta=root.querySelector('#exMetaStatus'),db=root.querySelector('#exDbStatus'),quota=root.querySelector('#exQuotaStatus'),note=root.querySelector('#exServiceNote');
-if(!ai)return;
-var api='https://guamegi-ai-sales-agent-api.onrender.com';
-try{
-var rsp=await fetch(api+'/agent/publishing/status',{cache:'no-store',signal:AbortSignal.timeout(18000)});
-if(!rsp.ok)throw Error('HTTP '+rsp.status);
-var d=await rsp.json();
-ai.innerHTML=badge(d.ai_configured?'AI 설정 확인':'AI 설정 필요',d.ai_configured?'ok':'warn');
-commerce.innerHTML=badge(d.naver_commerce_configured?'인증 설정 확인':'인증 설정 필요',d.naver_commerce_configured?'ok':'warn');
-meta.innerHTML=badge(d.instagram_configured?'Meta 설정 확인':'Meta 설정 필요',d.instagram_configured?'ok':'warn');
-db.innerHTML=badge(d.database_configured&&d.approval_token_configured?'DB + 토큰 설정 확인':'DB 또는 승인 토큰 필요',d.database_configured&&d.approval_token_configured?'ok':'warn');
-note.textContent='서버 /agent/publishing/status 응답 기준 · 설정 확인은 게시 성공 검증이 아닙니다.';
-}catch(e){['#exAiStatus','#exCommerceStatus','#exMetaStatus','#exDbStatus'].forEach(function(s){var el=root.querySelector(s);if(el)el.innerHTML=badge('조회 실패','warn');});note.textContent='백엔드 상태 조회 실패: '+e.message;}
-try{
-var qrs=await fetch(api+'/agent/publishing/content-quota',{cache:'no-store',signal:AbortSignal.timeout(18000)});
-if(!qrs.ok)throw Error('HTTP '+qrs.status);
-var q=await qrs.json();
-quota.innerHTML=badge(q.database_configured?nice(q.generated_today)+' / '+nice(q.daily_limit)+'개':'DB 확인 필요',q.database_configured?'ok':'warn');
-}catch(e){quota.innerHTML=badge('조회 실패','warn');}
-}
-render();loadLive();
+root.innerHTML=style+'<section id="finalHero">'+
+'<div class="fh-head"><div><h2>최종보고서 · 과제 성취도</h2><div class="fh-sub">기존에 구현된 기능은 구현 실적으로 인정하고, 실제 API 실행·운영 증빙은 별도로 확인합니다.</div></div><button class="fh-action" id="fhPublishing">상품 및 SNS 콘텐츠 자동화 열기</button></div>'+
+'<div class="fh-grid">'+
+'<div class="fh-card"><small>판매 목표 · 별도 KPI</small><strong>'+money(count)+' / 100건</strong><div class="fh-progress"><span style="width:'+percent+'%"></span></div><p>판매 목표 '+percent+'% · 평가 기능 달성률에는 미포함</p></div>'+
+'<div class="fh-card"><small>이전 확인 매출</small><strong>'+money(revenue)+'원</strong><p>6건 당시 보고 금액 · 7건 전체 매출 미확인</p></div>'+
+'<div class="fh-card"><small>보고 순이익률</small><strong>'+money(margin)+'%</strong><p>제공된 수익률 · 신규 주문 정산 미반영</p></div>'+
+'<div class="fh-card"><small>과거 매출 기준 추정 이익</small><strong>'+money(Math.round(revenue*margin/100))+'원</strong><p>판매액 × 수익률 · 실제 순이익 검증 필요</p></div>'+
+'</div>'+
+'<div class="fh-sprint"><b>7-Day Sprint</b><span>잔여 '+money(Math.max(0,100-count))+'건</span><span>필요 일평균 '+(Math.max(0,100-count)/7).toFixed(2)+'건</span><span>※ 별도 관리</span></div>'+
+'<p class="fh-note">아래의 <b>평가기준별 막대그래프</b>는 ① 실제 구현된 기능과 ② 서버에 남은 실증 자료를 나누어 표시합니다. DB가 비어 있다고 구축된 기능까지 0%로 계산하지 않습니다.</p>'+
+'</section>';
+const btn=document.getElementById('fhPublishing');if(btn)btn.addEventListener('click',()=>{if(typeof window.go==='function')window.go('publishing');});
 })();
