@@ -2,14 +2,13 @@
 (function(){
 'use strict';
 const root=document.getElementById('finalReportApp');if(!root)return;
-const KEY='imen491w-final-evidence-v2';
-let state={};try{state=JSON.parse(localStorage.getItem(KEY)||'{}')||{};}catch(_){state={};}
-if(Number(state.orders)===6){state.orders=7;try{localStorage.setItem(KEY,JSON.stringify(state));}catch(_){}}
-const get=(key,fallback)=>state[key]!==undefined&&state[key]!==''?Number(state[key]):fallback;
-const count=Math.max(7,get('orders',7)),revenue=get('revenue',172200),margin=get('marginRate',5);
+const S=window.GR1FinalReport;
+if(!S)return;
+const count=S.orders,revenue=S.grossRevenue,margin=S.margin;
 const money=n=>Number(n).toLocaleString('ko-KR',{maximumFractionDigits:0});
 const pct=(a,b)=>b?((a/b)*100).toFixed(2)+'%':'—';
 const percent=Math.min(100,count);
+const weighted=key=>S.rubric.reduce((v,q)=>v+q.weight*q[key][0]/q[key][1],0).toFixed(1);
 const style='<style>'+
 '#finalHero{font-family:Inter,"Noto Sans KR",Arial,sans-serif;color:#152443;margin:0 0 12px}'+
 '#finalHero .fh-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px}'+
@@ -29,15 +28,15 @@ const style='<style>'+
 '@media(max-width:450px){#finalHero .fh-grid{grid-template-columns:1fr 1fr}#finalHero .fh-card strong{font-size:19px}#finalHero .fh-card{padding:11px}}'+
 '</style>';
 root.innerHTML=style+'<section id="finalHero">'+
-'<div class="fh-head"><div><h2>최종보고서 · 과제 성취도</h2><div class="fh-sub">기존에 구현된 기능은 구현 실적으로 인정하고, 실제 API 실행·운영 증빙은 별도로 확인합니다.</div></div><button class="fh-action" id="fhPublishing">상품 및 SNS 콘텐츠 자동화 열기</button></div>'+
+'<div class="fh-head"><div><h2>최종보고서 · 과제 성취도</h2><div class="fh-sub">12.14 최종보고서 · 11.14–12.13 네이버 판매 원장 · 순결제 6건/100건 · 판매량은 평가 진척도와 별도</div></div><button class="fh-action" id="fhPublishing">상품 및 SNS 콘텐츠 자동화 열기</button></div>'+
 '<div class="fh-grid">'+
 '<div class="fh-card"><small>판매 목표 · 별도 KPI</small><strong>'+money(count)+' / 100건</strong><div class="fh-progress"><span style="width:'+percent+'%"></span></div><p>판매 목표 '+percent+'% · 평가 기능 달성률에는 미포함</p></div>'+
-'<div class="fh-card"><small>이전 확인 매출</small><strong>'+money(revenue)+'원</strong><p>6건 당시 보고 금액 · 7건 전체 매출 미확인</p></div>'+
-'<div class="fh-card"><small>보고 순이익률</small><strong>'+money(margin)+'%</strong><p>제공된 수익률 · 신규 주문 정산 미반영</p></div>'+
-'<div class="fh-card"><small>과거 매출 기준 추정 이익</small><strong>'+money(Math.round(revenue*margin/100))+'원</strong><p>판매액 × 수익률 · 실제 순이익 검증 필요</p></div>'+
+'<div class="fh-card"><small>총판매금액</small><strong>'+money(revenue)+'원</strong><p>결제 8건 · 환불 2건 / 37,000원</p></div>'+
+'<div class="fh-card"><small>순매출</small><strong>'+money(S.netRevenue)+'원</strong><p>환불금액 차감 · 순이익과 구분</p></div>'+
+'<div class="fh-card"><small>순이익 / 순이익률</small><strong>미확정</strong><p>원가·배송·수수료·광고비 확인 후 산정</p></div>'+
 '</div>'+
 '<div class="fh-sprint"><b>7-Day Sprint</b><span>잔여 '+money(Math.max(0,100-count))+'건</span><span>필요 일평균 '+(Math.max(0,100-count)/7).toFixed(2)+'건</span><span>※ 별도 관리</span></div>'+
-'<p class="fh-note">아래의 <b>평가기준별 막대그래프</b>는 ① 실제 구현된 기능과 ② 서버에 남은 실증 자료를 나누어 표시합니다. DB가 비어 있다고 구축된 기능까지 0%로 계산하지 않습니다.</p>'+
+'<p class="fh-note"><b>최종보고서 증빙 '+weighted('evidence')+'/100 · 기능 구현 '+weighted('features')+'/100</b> (자체 체크리스트). 방문 586건 · 구매전환율 1.37% · 유효 전환율 1.02%. 아래에서 평가별 정리된 데이터와 부족한 증빙을 확인할 수 있습니다. 교수 채점이나 서버 검증 결과와 구분합니다.</p>'+
 '</section>';
 const btn=document.getElementById('fhPublishing');if(btn)btn.addEventListener('click',()=>{if(typeof window.go==='function')window.go('publishing');});
 })();
