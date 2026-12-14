@@ -1,4 +1,4 @@
-/* GR1 report evidence snapshot. No credentials or API writes. */
+/* GR1 final report; one weighted assessment progress score. */
 window.GR1FinalReport = {
   "reportDate": "2026-12-14",
   "salesPeriod": "2026-11-14 ~ 2026-12-13",
@@ -63,14 +63,6 @@ window.GR1FinalReport = {
       "id": 1,
       "title": "KPI · 재무 성과",
       "weight": 20,
-      "features": [
-        3,
-        4
-      ],
-      "evidence": [
-        3,
-        4
-      ],
       "data": "방문 586건 · 결제 8건 · 환불 2건 · 순매출 135,200원",
       "done": [
         "이전·이번 30일 비교",
@@ -79,20 +71,16 @@ window.GR1FinalReport = {
       ],
       "pending": [
         "원가·광고비 확정, 실제 순이익·ROAS"
+      ],
+      "checks": [
+        3,
+        4
       ]
     },
     {
       "id": 2,
       "title": "4주 운영 기록",
       "weight": 15,
-      "features": [
-        3,
-        4
-      ],
-      "evidence": [
-        3,
-        4
-      ],
       "data": "W10~W13 4주 통합 · 누적 유효 2→2→2→5건, 마감 6건",
       "done": [
         "4주 보고서 통합",
@@ -101,20 +89,16 @@ window.GR1FinalReport = {
       ],
       "pending": [
         "주별 원가·광고비 및 순이익"
+      ],
+      "checks": [
+        3,
+        4
       ]
     },
     {
       "id": 3,
       "title": "시장 발견·소싱",
       "weight": 10,
-      "features": [
-        3,
-        4
-      ],
-      "evidence": [
-        3,
-        4
-      ],
       "data": "공급사 직접 접촉 · 검색량·경쟁가 · 7개 판매가 및 원가표",
       "done": [
         "상품 선정 기준",
@@ -123,20 +107,16 @@ window.GR1FinalReport = {
       ],
       "pending": [
         "상품별 확정 매입가·출고 조건 증빙"
+      ],
+      "checks": [
+        3,
+        4
       ]
     },
     {
       "id": 4,
       "title": "Funnel 개선 실험",
       "weight": 20,
-      "features": [
-        3,
-        5
-      ],
-      "evidence": [
-        3,
-        4
-      ],
       "data": "5단계 AS-IS → TO-BE · 전후 관찰 로그 · 유입경로 분석",
       "done": [
         "5단계 개선 순서",
@@ -145,20 +125,16 @@ window.GR1FinalReport = {
       ],
       "pending": [
         "실험별 동기간 노출·클릭·전환 및 광고 귀속 확인"
+      ],
+      "checks": [
+        3,
+        4
       ]
     },
     {
       "id": 5,
       "title": "AI Agent·승인 자동화",
       "weight": 15,
-      "features": [
-        6,
-        7
-      ],
-      "evidence": [
-        3,
-        4
-      ],
       "data": "아키텍처 · 승인 경계 · 실서버 SNS 초안 10개 생성 및 게시 준비",
       "done": [
         "시스템 구조",
@@ -167,20 +143,16 @@ window.GR1FinalReport = {
       ],
       "pending": [
         "승인 후 실제 외부 게시·상품 등록 성공 ID"
+      ],
+      "checks": [
+        3,
+        4
       ]
     },
     {
       "id": 6,
       "title": "광고·AI 비용 최적화",
       "weight": 10,
-      "features": [
-        3,
-        4
-      ],
-      "evidence": [
-        2,
-        4
-      ],
       "data": "BE ROAS·최대 CPC 산식 · Plus 월 29,000원 회피 추정",
       "done": [
         "입찰·마진·손절 기준",
@@ -189,20 +161,16 @@ window.GR1FinalReport = {
       "pending": [
         "실제 원가·광고비와 순이익",
         "실제 토큰 청구·절약 시간"
+      ],
+      "checks": [
+        2,
+        4
       ]
     },
     {
       "id": 7,
       "title": "재현성·시연 제출",
       "weight": 10,
-      "features": [
-        4,
-        5
-      ],
-      "evidence": [
-        5,
-        6
-      ],
       "data": "GitHub 구성·가이드·샘플 SQL · 테스트 6/6 · 3분 9초 녹화",
       "done": [
         "Docker·의존성 명세",
@@ -213,6 +181,10 @@ window.GR1FinalReport = {
       ],
       "pending": [
         "독립 Docker 구동·승인 실행 및 평가자용 영상 공유 URL"
+      ],
+      "checks": [
+        5,
+        6
       ]
     }
   ],
@@ -222,5 +194,5 @@ window.GR1FinalReport = {
     "period": "2026-12-15 ~ 2026-12-21",
     "planned": 94
   },
-  "method": "평가 배점별 자체 체크리스트 충족률의 가중합. 교수 채점 아님. 판매 100건 목표는 진척도 계산에서 제외. 서버 기록·외부 실행 검증과 별도."
+  "method": "평가항목별 확인된 결과·기능·제출자료 체크리스트 충족 수 ÷ 전체 점검 수 × 교수 배점의 합. 단일 자체 진척도이며 교수 채점 아님. 판매 목표는 별도 KPI. 인증 서버 기록은 참고 자료."
 };
