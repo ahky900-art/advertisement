@@ -40,3 +40,26 @@ jobs:
           assert len(out)>5000
           print("DOCX export generated successfully",len(out))
           PY
+
+  compose-smoke:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start isolated demo stack (no seller secrets)
+        run: |
+          docker compose config --quiet
+          docker compose up -d --build
+      - name: Verify frontend, both APIs and database
+        run: |
+          set -eu
+          for url in http://localhost:8080/ http://localhost:8000/api/health http://localhost:8001/health; do
+            curl --fail --silent --show-error --retry 30 --retry-delay 3 --retry-all-errors "$url" -o /tmp/gr1-response
+            test -s /tmp/gr1-response
+            echo "HTTP smoke passed: $url"
+          done
+          docker compose exec -T postgres pg_isready -U advertisement -d advertisement
+      - name: Tear down disposable demo stack
+        if: always()
+        run: docker compose down -v
