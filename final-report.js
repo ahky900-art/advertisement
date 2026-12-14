@@ -14,6 +14,20 @@ const statusUpdates={
 };
 S.rubric.forEach(q=>Object.assign(q,statusUpdates[q.id]||{}));
 S.progress=87.3;
+// Synchronize the pre-existing main dashboard's static KPI and assessment label.
+const home=document.getElementById('home');
+if(home){
+  for(const el of home.querySelectorAll('div')){
+    if(el.childElementCount===0 && el.textContent.trim()==='순이익 / 순이익률'){
+      el.textContent='최종 양(+)의 이익';
+      if(el.nextElementSibling)el.nextElementSibling.textContent='0원';
+      if(el.nextElementSibling?.nextElementSibling)el.nextElementSibling.nextElementSibling.textContent='충전액 전액 배분 가정 · 실제 소진액 별도';
+    }
+    if(el.childElementCount===0 && el.textContent.trim().startsWith('평가 진척도 84.0/100')){
+      el.textContent=el.textContent.replace('84.0/100','87.3/100');
+    }
+  }
+}
 
 const count=S.orders,revenue=S.grossRevenue,margin=S.margin;
 const money=n=>Number(n).toLocaleString('ko-KR',{maximumFractionDigits:0});
