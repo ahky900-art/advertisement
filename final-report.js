@@ -8,12 +8,12 @@ if(!S)return;
 const statusUpdates={
   1:{data:'구매확정·원가 대조 완료 · 충전액 전액 배분 가정의 양(+)의 이익 0',pending:['광고 잔액·실제 소진 및 환불 부대손실 확인']},
   2:{data:'5개 구간 균등 예산 배분 및 누적 손익 검산 완료',pending:['실제 주별 소진 및 미회수 반품비 확인']},
-  4:{data:'5단계 개선 전후 비교 · 광고 소재 7종 · 동일 기간 기록 양식 추가',pending:['10월 일별 자료 및 광고 주문 귀속 검증']},
+  4:{checks:[5,5],data:'5단계 상품 개선 · 신규 3개 SKU 유효 결제 3건(전체 50%) · 제품군 확대 후 실제 판매 확인',done:['5단계 개선 순서','유입·구매·환불 퍼널','전후 기간 비교','광고 노출·클릭·CTR 기록','신규 상품군 판매 발생 검증'],pending:[]},
   6:{checks:[5,6],data:'무료 AI 활용 · 영상 30→5분 · 경쟁사 분석 60→5분 · 총 80분 절감(팀 보고)',done:['입찰·마진·손절 기준','대체 AI 도구 및 비용 비교','정산·매입원가 검산','무료 도구 직접 지출 확인','수작업 대비 시간 절감 명세'],pending:['실제 광고 소진·환불 손실 및 반복 측정·토큰 근거']},
   7:{checks:[6,6],data:'독립 Docker Compose CI 웹·2 API·DB 검증 통과 · 시연 MP4 별도 제출',done:['Docker·의존성 명세','환경변수 예제','스키마·시드','운영 가이드 및 캡처','3–5분 영상 생성·테스트','독립 CI 구동 및 MP4 확보'],pending:[]}
 };
 S.rubric.forEach(q=>Object.assign(q,statusUpdates[q.id]||{}));
-S.progress=87.3;
+S.progress=91.3;
 // Synchronize the pre-existing main dashboard's static KPI and assessment label.
 const home=document.getElementById('home');
 if(home){
@@ -24,7 +24,7 @@ if(home){
       if(el.nextElementSibling?.nextElementSibling)el.nextElementSibling.nextElementSibling.textContent='충전액 전액 배분 가정 · 실제 소진액 별도';
     }
     if(el.childElementCount===0 && el.textContent.trim().startsWith('평가 진척도 84.0/100')){
-      el.textContent=el.textContent.replace('84.0/100','87.3/100');
+      el.textContent=el.textContent.replace('84.0/100','91.3/100');
     }
   }
 }
