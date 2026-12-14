@@ -58,23 +58,23 @@
  <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;align-items:center"><span style="font-size:12px;color:#f8eaf1">방문 586건 · 구매전환율 1.37% · 유효 전환율 1.02% · 환불금액 비율 21.5% | SNS 초안 10개 생성 검증 완료</span><button class="chip" onclick="go('publishing')">콘텐츠 생성 · 게시 준비</button></div>
 </div>
 <div class="page-title"><div><h1>실제 연동 데이터</h1><div class="sub">네이버 검색광고 API와 Instagram 게시물 성과 데이터 기준 · 확인되지 않은 매출·전환 수치는 표시하지 않습니다.</div></div><button class="action" onclick="refreshDashboard()">전체 데이터 새로고침 ↻</button></div>
-<div class="card" style="margin-bottom:10px;padding:15px 18px;border:1px solid #c7d9f1">
+<div class="card" style="margin-bottom:10px;padding:15px 18px;border:1px solid #c7d9f1;min-width:0;max-width:100%;overflow-wrap:anywhere">
 <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px"><div><span style="font-size:18px;font-weight:900;color:#9d164f">최종점검</span><div class="sub" style="margin-top:4px">평가 진척도 73.3/100 · 7개 평가항목별 실제 결과와 보완사항 점검 (자체 기준, 판매 목표 제외)</div></div><button class="action" onclick="go('finalReport')">평가요소 달성도 확인</button></div>
 <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
 <span class="pill">평가 배점 100점</span><span class="pill">7-Day Sprint 별도</span><button class="chip" onclick="go('publishing')">SNS 자동화 실행</button><a class="chip" href="https://github.com/ahky900-art/advertisement/actions" target="_blank" rel="noopener noreferrer" style="text-decoration:none">자동 테스트 검증</a>
 </div>
 <div style="margin-top:14px"><div style="font-size:12px;font-weight:700;color:#245da8;margin-bottom:8px">최종점검 · 벽돌집 영상</div>
 <div style="width:100%;display:flex;justify-content:center;border-radius:12px;background:#111;overflow:hidden">
-<video id="todayTaskVideo" src="https://ahky900-art.github.io/advertisement/%EC%8B%A4%EC%82%AC%ED%88%AC%EC%96%B4_%EB%B2%BD%EB%8F%8C%EC%A7%91_%EC%8B%A4%EC%A0%9C%EC%98%81%EC%83%81_%EC%A0%9C%EB%AA%A9.mp4" controls autoplay muted loop playsinline preload="metadata" style="display:block;width:100%;max-width:640px;max-height:360px;height:auto;object-fit:contain;background:#111"></video>
+<video id="todayTaskVideo" src="https://ahky900-art.github.io/advertisement/%EC%8B%A4%EC%82%AC%ED%88%AC%EC%96%B4_%EB%B2%BD%EB%8F%8C%EC%A7%91_%EC%8B%A4%EC%A0%9C%EC%98%81%EC%83%81_%EC%A0%9C%EB%AA%A9.mp4?v=f2cbc835" controls autoplay muted loop playsinline preload="metadata" style="display:block;width:100%;max-width:640px;max-height:360px;height:auto;object-fit:contain;background:#111;min-width:0"></video>
 </div>
 <div id="todayTaskFallback" style="display:none;background:#fff8eb;border:1px solid #e9d7a9;color:#705328;border-radius:9px;padding:12px;margin:10px 0;font-size:12px;line-height:1.75">
-<b>벽돌집 영상 파일이 아직 웹 서버에 올라오지 않았습니다.</b> 영상 파일 <code>실사투어_벽돌집_실제영상_제목.mp4</code>를 GitHub 저장소 main 브랜치의 최상위 폴더에 업로드하면 자동으로 재생됩니다.
-<a style="display:inline-block;margin-left:8px;text-decoration:underline;color:#245da8" href="https://github.com/ahky900-art/advertisement/upload/main" target="_blank" rel="noopener noreferrer">GitHub 동영상 업로드</a>
+<b>영상 재생에 실패했습니다.</b> 벽돌집 MP4는 GitHub main에 등록되어 있습니다. GitHub Pages 배포가 진행 중이거나 브라우저에 이전 파일이 남았을 수 있습니다. 잠시 후 강력 새로고침하거나 아래 영상 원본을 열어 확인하세요.
+<a style="display:inline-block;margin-left:8px;text-decoration:underline;color:#245da8" href="https://github.com/ahky900-art/advertisement/blob/main/%EC%8B%A4%EC%82%AC%ED%88%AC%EC%96%B4_%EB%B2%BD%EB%8F%8C%EC%A7%91_%EC%8B%A4%EC%A0%9C%EC%98%81%EC%83%81_%EC%A0%9C%EB%AA%A9.mp4" target="_blank" rel="noopener noreferrer">영상 원본 확인</a>
 </div>
 </div>
 </div>
 <div class="notice" id="homeDataNotice">네이버 검색광고 서버 연결을 확인하고 있습니다. Instagram은 2026.11.24 조회 스냅샷입니다. 최신 확인 게시일은 2026.11.24입니다.</div>
-<div class="kpis" style="grid-template-columns:repeat(6,minmax(0,1fr))">
+<div class="kpis" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr))">
 <div class="card"><div class="kpi-label">네이버 캠페인</div><div class="kpi-value" id="homeCampaignCount">—</div><small class="muted" id="homeNaverStatus">서버 확인 중</small></div>
 <div class="card"><div class="kpi-label">네이버 광고그룹</div><div class="kpi-value" id="homeAdgroupCount">—</div><small class="muted">검색광고 API</small></div>
 <div class="card"><div class="kpi-label">Instagram 게시물</div><div class="kpi-value" id="homeIgPosts">—</div><small class="muted">Instagram 게시물 스냅샷</small></div>
@@ -331,9 +331,9 @@
 document.addEventListener('DOMContentLoaded',function(){
  const v=document.getElementById('todayTaskVideo'),failure=document.getElementById('todayTaskFallback');
  if(!v||!failure)return;
- v.addEventListener('error',()=>{failure.style.display='block';});
- v.addEventListener('loadeddata',()=>{failure.style.display='none';});
- if(v.error)failure.style.display='block';
+ v.addEventListener('error',()=>{v.style.display='none';failure.style.display='block';});
+ v.addEventListener('loadeddata',()=>{v.style.display='block';failure.style.display='none';});
+ if(v.error){v.style.display='none';failure.style.display='block';}
 });
 const pageNames={recommendations:'상품추천 · AI 콘텐츠',finalReport:'최종보고서 점검',publishing:'상품 및 SNS 콘텐츠 자동화',home:'통합 대시보드',products:'상품 분석',references:'참조사항',ads:'광고 분석',instagram:'인스타그램',youtube:'유튜브 영상 조사',calendar:'게시 일정',reports:'성과 리포트',settings:'API 설정',contentStudio:'AI 콘텐츠 제작실'};
 function copyContentPrompt(id){const el=document.getElementById(id);if(!el)return;navigator.clipboard.writeText(el.value).then(()=>alert('프롬프트를 복사했습니다.')).catch(()=>{el.select();document.execCommand('copy');alert('프롬프트를 복사했습니다.');});}
