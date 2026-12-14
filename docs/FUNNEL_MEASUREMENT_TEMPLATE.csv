@@ -1,0 +1,3 @@
+iteration,change_datetime,sku,channel,phase,start_date,end_date,impressions,clicks,ad_spend,attributed_orders,refunds,net_orders,source_ref,verified
+5,,,,before,,,,,,,,,,false
+5,,,,after,,,,,,,,,,false
