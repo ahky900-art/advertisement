@@ -75,7 +75,7 @@ root.innerHTML=style+'<section id="finalHero">'+
 const btn=document.getElementById('fhPublishing');if(btn)btn.addEventListener('click',()=>{if(typeof window.go==='function')window.go('publishing');});
 })();
 
-/* Final-report interactive presentation mode; all auction values are illustrative, no external execution. */
+/* Final-report interactive presentation: verified store and search-ad snapshots. */
 (function(){
 'use strict';
 const S=window.GR1FinalReport,hero=document.getElementById('finalHero');if(!S||!hero)return;
@@ -96,7 +96,7 @@ style.textContent=String.raw`
 #gr1Tower .gt-metric:last-child strong{color:var(--red)}
 #gr1Tower .gt-metric small{display:block;color:var(--muted);font-size:11px}
 #gr1Tower .gt-metric b{font-size:12px}
-#gr1Tower .gt-layout{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:stretch}
+#gr1Tower .gt-layout{display:grid;grid-template-columns:1fr;gap:12px;align-items:stretch}
 #gr1Tower .gt-panel{border:1px solid var(--line);background:#fff;border-radius:12px;min-width:0;padding:15px}
 #gr1Tower .gt-switch{display:flex;gap:5px;background:#edf2f9;border-radius:8px;padding:4px;margin:10px 0}
 #gr1Tower button{font:inherit;cursor:pointer}
@@ -112,18 +112,6 @@ style.textContent=String.raw`
 #gr1Tower .gt-row:nth-child(3) i{background:linear-gradient(90deg,#9d164f,#ef657e)}
 #gr1Tower .gt-row:nth-child(4) i{background:linear-gradient(90deg,#16885e,#63c9a2)}
 #gr1Tower .gt-insight{margin-top:10px;min-height:61px;padding:10px 12px;border-radius:8px;background:#eef4ff;color:#244c83;font-size:12px;line-height:1.65}
-#gr1Tower .gt-bid-grid{height:126px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:13px;align-items:end;margin:8px 0}
-#gr1Tower .gt-bid-col{text-align:center;font-size:11px;color:var(--muted);min-width:0}
-#gr1Tower .gt-bid-shape{margin:4px auto;height:70px;max-width:80px;border-radius:8px 8px 1px 1px;background:linear-gradient(#e2e7ed,#bdc9db);transition:height .55s,background .3s}
-#gr1Tower .gt-bid-col[data-me] .gt-bid-shape{background:linear-gradient(#ffd061,#edab23);box-shadow:0 1px 8px #edab2350}
-#gr1Tower .gt-bid-col[data-winner] .gt-bid-shape{outline:2px solid #9d164f;outline-offset:2px}
-#gr1Tower .gt-bid-col b{display:block;color:#182640;font-size:13px}
-#gr1Tower .gt-range{width:100%;accent-color:#9d164f;cursor:pointer}
-#gr1Tower .gt-btns{display:flex;gap:6px;margin-top:10px}
-#gr1Tower .gt-btns button{padding:8px 10px;border-radius:7px;border:1px solid #e1c2d2;background:#9d164f;color:#fff;font-weight:800;font-size:12px;flex:1}
-#gr1Tower .gt-btns button:last-child{background:#fff;color:#7f2150;flex:0}
-#gr1Tower .gt-demo{background:#fff6dc;padding:7px 9px;border-radius:7px;color:#8a5817;font-size:11px;line-height:1.6;margin-top:6px}
-#gr1Tower .gt-outcome{font-size:12px;line-height:1.6;padding:9px;background:#f5f7fb;border-radius:7px;margin-top:9px}
 #gr1Tower .gt-flow{margin-top:12px;display:grid;grid-template-columns:1fr auto 1fr auto 1fr;gap:8px;align-items:center;background:var(--navy);padding:12px;border-radius:10px;color:#fff}
 #gr1Tower .gt-flow-stage{font-size:12px;line-height:1.6;text-align:center;color:#e1e8f6}
 #gr1Tower .gt-flow-stage strong{display:block;font-size:22px;color:#fff;font-variant-numeric:tabular-nums}
@@ -138,30 +126,24 @@ document.head.append(style);
 const fmt=n=>Number(n).toLocaleString('ko-KR');
 const ctr=(a,b)=>b?(100*a/b).toFixed(2)+'%':'—';
 const tower=document.createElement('section');tower.id='gr1Tower';
-tower.innerHTML='<div class="gt-top"><div><div class="gt-kicker">Group 1 · Interactive command center</div><h3>광고공학 성과 관제탑</h3><div class="gt-sub">실제 데이터 기반 Funnel 진단 → 병목 선택 → 입찰 손익 시뮬레이션</div></div><span class="gt-tag">보고서 실측 스냅샷 · 광고 '+S.ads.period+'</span></div>'+
-'<div class="gt-cards"><div class="gt-metric"><b>검색광고 노출</b><strong data-count="'+S.ads.impressions+'">0</strong><small>검색광고 API 4개 그룹</small></div><div class="gt-metric"><b>검색광고 클릭</b><strong data-count="'+S.ads.clicks+'">0</strong><small>CTR '+ctr(S.ads.clicks,S.ads.impressions)+'</small></div><div class="gt-metric"><b>판매 목표 · 번들 환산</b><strong><span data-count="'+S.salesUnits+'">0</span> / '+S.target+'</strong><small>7% 달성 · 평가 진척도와 별도</small></div></div>'+
-'<div class="gt-layout"><div class="gt-panel"><h4>① Funnel | 어디서 이탈하는가?</h4><div class="gt-sub">각 단계를 클릭하면 이탈 원인과 다음 조치를 확인합니다.</div><div class="gt-switch"><button data-funnel="ads" aria-pressed="true">검색광고 실측</button><button data-funnel="shop" aria-pressed="false">스토어 실측</button></div><div id="gtFunnel"></div><div class="gt-insight" id="gtInsight" aria-live="polite"></div><div class="gt-sub" style="margin-top:6px">막대는 첫 단계 대비 비중. 0보다 큰 값은 가독성을 위해 최소 폭 4px 적용.</div></div>'+
-'<div class="gt-panel"><h4>② 입찰 경쟁 | 1등이 정말 이익인가?</h4><div class="gt-demo">가상 실험 · 경쟁사 입찰가, 순위, CPC는 교육용 가정입니다. 실제 네이버 입찰 또는 설정을 변경하지 않습니다.</div><div class="gt-bid-grid" id="gtBids"></div><label class="gt-sub" for="gtBid">우리 입찰가 <b id="gtBidLabel">300원</b></label><input id="gtBid" class="gt-range" type="range" min="200" max="500" step="10" value="300"><div class="gt-outcome" id="gtOutcome" aria-live="polite"></div><div class="gt-btns"><button id="gtWin" type="button">입찰가 올려 1위 실험 ↗</button><button id="gtReset" type="button">초기화</button></div></div></div>'+
+tower.innerHTML='<div class="gt-top"><div><div class="gt-kicker">Group 1 · Interactive command center</div><h3>광고공학 성과 관제탑</h3><div class="gt-sub">스토어 실측 기반 Funnel 진단 → 병목 선택 → 다음 개선 조치</div></div><span class="gt-tag">스토어 실측 · 11.14–12.13 / 검색광고 실측은 별도</span></div>'+
+'<div class="gt-cards"><div class="gt-metric"><b>스토어 방문</b><strong data-count="'+S.visits+'">0</strong><small>11.14–12.13 판매·방문 원장</small></div><div class="gt-metric"><b>유효 결제</b><strong data-count="'+S.orders+'">0</strong><small>유효 결제 전환율 '+ctr(S.orders,S.visits)+'</small></div><div class="gt-metric"><b>판매 목표 · 번들 환산</b><strong><span data-count="'+S.salesUnits+'">0</span> / '+S.target+'</strong><small>7% 달성 · 평가 진척도와 별도</small></div></div>'+
+'<div class="gt-layout"><div class="gt-panel"><h4>Funnel | 어디서 이탈하는가?</h4><div class="gt-sub">각 단계를 클릭하면 이탈 원인과 다음 조치를 확인합니다.</div><div class="gt-switch"><button data-funnel="shop" aria-pressed="true">스토어 실측</button><button data-funnel="ads" aria-pressed="false">검색광고 실측</button></div><div id="gtFunnel"></div><div class="gt-insight" id="gtInsight" aria-live="polite"></div><div class="gt-sub" style="margin-top:6px">막대는 첫 단계 대비 비중. 0보다 큰 값은 가독성을 위해 최소 폭 4px 적용.</div></div>'+
+'</div>'+
 '<div class="gt-flow"><div class="gt-flow-stage"><strong>'+S.grossPayments+'건</strong>전체 결제</div><span class="gt-arrow">→</span><div class="gt-flow-stage"><strong>'+S.orders+'건</strong>유효 결제 (환불 '+S.refunds+'건 제외)</div><span class="gt-arrow">→</span><div class="gt-flow-stage"><strong>'+S.salesUnits+'개</strong>10미 × 2팩 묶음 +1개 환산</div></div><div class="gt-sub" style="margin-top:9px">판매 수량만 변경되며 결제·환불·매출 및 이익 금액은 변경하지 않습니다. 광고 데이터 기간과 스토어 원장 기간은 서로 다르며 귀속을 연결하지 않습니다.</div>';
 hero.querySelector('.fh-head').insertAdjacentElement('afterend',tower);
 const $=id=>document.getElementById(id);
 const data={
 ads:[['노출',S.ads.impressions,'광고 노출 '+fmt(S.ads.impressions)+'회. CTR을 높이려면 검색어·소재의 관련성 점검부터 시작합니다.'],['클릭',S.ads.clicks,'CTR '+ctr(S.ads.clicks,S.ads.impressions)+' · 클릭 대비 노출 손실이 큰 구간입니다. 키워드와 상품 소재를 우선 개선합니다.'],['광고 전환',S.ads.conversions,'보고서 API 집계 전환 '+S.ads.conversions+'건. 결제 귀속 또는 전환 추적 검증 전에는 광고 효과로 단정할 수 없습니다.']],
 shop:[['방문',S.visits,'스토어 방문 '+fmt(S.visits)+'건. 광고 클릭과 다른 기간·원천의 지표입니다.'],['결제',S.grossPayments,'결제 전환율 '+ctr(S.grossPayments,S.visits)+' · 상세페이지, 구성, 상품 가격을 점검합니다.'],['유효 결제',S.orders,'유효 결제 전환율 '+ctr(S.orders,S.visits)+' · 환불 '+S.refunds+'건. 묶음 환산 판매는 '+S.salesUnits+'개이며 전환율과 구분합니다.']]};
-let current='ads';
+let current='shop';
 function drawFunnel(key){current=key;const rows=data[key],base=rows[0][1];$('gtFunnel').innerHTML=rows.map((x,i)=>'<button type="button" class="gt-row" data-step="'+i+'" aria-pressed="false"><span>'+x[0]+'</span><span class="gt-track"><i style="width:0" data-width="'+(x[1]>0?'max(4px,'+x[1]/base*100+'%)':'0')+'"></i></span><b>'+fmt(x[1])+'</b></button>').join('');
 tower.querySelectorAll('[data-funnel]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.funnel===key)));
 const buttons=$('gtFunnel').querySelectorAll('[data-step]');function select(i){buttons.forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));$('gtInsight').textContent=rows[i][2];}
 buttons.forEach((b,i)=>b.addEventListener('click',()=>select(i)));select(1);
 requestAnimationFrame(()=>requestAnimationFrame(()=>tower.querySelectorAll('[data-width]').forEach(el=>{el.style.width=el.dataset.width;})));}
 tower.querySelectorAll('[data-funnel]').forEach(b=>b.addEventListener('click',()=>drawFunnel(b.dataset.funnel)));
-function auction(){const bid=Number($('gtBid').value),competitors=[{n:'A사',b:320},{n:'B사',b:340},{n:'우리',b:bid,me:true},{n:'C사',b:310}],rank=1+competitors.filter(x=>!x.me&&x.b>=bid).length;
-$('gtBidLabel').textContent=fmt(bid)+'원';
-$('gtBids').innerHTML=competitors.map(x=>'<div class="gt-bid-col" '+(x.me?'data-me':'')+' '+(x.b===Math.max(...competitors.map(y=>y.b))?'data-winner':'')+'><b>'+fmt(x.b)+'원</b><div class="gt-bid-shape" style="height:'+Math.max(22,x.b/500*88)+'px"></div><span>'+x.n+(x.me?' ★':'')+'</span></div>').join('');
-const margin=3000,cvr=.03,maxCpc=Math.round(margin*cvr),ev=margin*cvr-bid;
-$('gtOutcome').innerHTML='<b>가상 순위 '+rank+'위</b> · CPC를 입찰가로 가정하면 클릭당 기대손익 <b style="color:'+(ev<0?'#b4233a':'#16885e')+'">'+fmt(ev)+'원</b><div class="gt-sub">가정: 주문당 광고 전 공헌이익 3,000원, CVR 3%, 손익분기 CPC '+maxCpc+'원. '+(bid>maxCpc?'순위보다 수익성 검토가 우선입니다.':'손익분기 범위 내입니다.')+'</div>';}
-$('gtBid').addEventListener('input',auction);$('gtWin').addEventListener('click',()=>{$('gtBid').value=350;auction();});$('gtReset').addEventListener('click',()=>{$('gtBid').value=300;auction();});
-drawFunnel('ads');auction();
+drawFunnel('shop');
 let played=false;function play(){if(played)return;played=true;const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;tower.querySelectorAll('[data-count]').forEach(el=>{const to=Number(el.dataset.count),start=performance.now();function frame(t){const p=reduce?1:Math.min(1,(t-start)/1000);el.textContent=fmt(Math.round(to*(1-Math.pow(1-p,3))));if(p<1)requestAnimationFrame(frame);}requestAnimationFrame(frame);});drawFunnel(current);}
 if('IntersectionObserver'in window){const io=new IntersectionObserver(entries=>{if(entries.some(x=>x.isIntersecting)){play();io.disconnect();}},{threshold:.1});io.observe(tower);}else play();
 })();
