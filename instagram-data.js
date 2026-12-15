@@ -248,3 +248,17 @@ window.INSTAGRAM_MEDIA = [
     "url": "https://www.instagram.com/reel/DfdU2vTys6f/"
   }
 ];
+
+
+// A recent-post panel was removed from the markup during the final-report update.
+// Restore the optional display anchors before the dashboard's Instagram initializer runs.
+(function(){
+ const section=document.getElementById('instagram');
+ if(!section||document.getElementById('igLatestTitle'))return;
+ const card=document.createElement('div');card.className='card';card.style.marginTop='12px';
+ const heading=document.createElement('h2');heading.textContent='최근 게시물 요약';card.appendChild(heading);
+ for(const [id,tag] of [['igLatestTitle','h3'],['igLatestDate','p'],['igLatestMetrics','p']]){
+   const el=document.createElement(tag);el.id=id;if(tag==='p')el.className='sub';card.appendChild(el);
+ }
+ section.appendChild(card);
+})();
