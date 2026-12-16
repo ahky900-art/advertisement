@@ -1818,6 +1818,7 @@
         $("publish").disabled = true; $("search").disabled = true;
         $("dashboard").inert = true;
         let success = 0, failed = 0;
+        const errors = [];
         try {
           // Separate requests avoid a long batch exceeding Render's request timeout.
           for (const [i, {r, metadata}] of ready.entries()) {
@@ -1847,12 +1848,12 @@
               r.cb.checked = false; r.cb.disabled = true; r.done = true;
               r.single.disabled = true; r.refresh.disabled = true; r.msg.textContent = "등록 완료";
               success++;
-            } catch(e) { failed++; r.log.textContent = "등록 실패: " + e.message; }
+            } catch(e) { failed++; errors.push(r.x.key + ": " + e.message); r.log.textContent = "등록 실패: " + e.message; }
           }
         } finally {
           publishing = false; $("dashboard").inert = false; $("search").disabled = false;
           $("approveAll").checked = false;
-          $("feedback").textContent = `일괄 등록 종료 · 성공 ${success}개 / 실패 ${failed}개 / 정보 부족 ${blocked.length}개. 실패 상품은 등록 기록 확인 후 재시도하세요.`;
+          $("feedback").textContent = `일괄 등록 종료 · 성공 ${success}개 / 실패 ${failed}개 / 정보 부족 ${blocked.length}개. ${errors.join(" / ")}`;
           syncButtons(); draw();
         }
       }

@@ -396,7 +396,9 @@ def make_router(commerce_token,commerce):
                 try:
                     err=resp.json(); code=err.get('code',''); message=err.get('message',''); fields=err.get('invalidInputs',[])
                 except (ValueError,AttributeError): code=message=''; fields=[]
-                raise HTTPException(502,f'네이버 HTTP {resp.status_code} {code}: {message} {json.dumps(fields,ensure_ascii=False)}'[:2500])
+                detail=f'네이버 {method} {path} HTTP {resp.status_code} {code}: {message} {json.dumps(fields,ensure_ascii=False)}'[:2500]
+                print('[NAVER ERROR] '+detail+' trace='+str(resp.headers.get('GNCP-GW-Trace-ID','')),flush=True)
+                raise HTTPException(502,detail)
             return checked(resp)
         except requests.Timeout: raise HTTPException(504,'네이버 API 응답 시간 초과')
         except requests.RequestException: raise HTTPException(502,'네이버 API 연결 실패')
@@ -673,8 +675,7 @@ def make_router(commerce_token,commerce):
         delivery['deliveryFee']={'deliveryFeeType':'FREE'}
         return {'leafCategoryId':category,'deliveryInfo':delivery,'detailAttribute':{'afterServiceInfo':after,'minorPurchasable':not x['adultOnly'],'originAreaInfo':{'originAreaCode':origin['originAreaCode']},'productInfoProvidedNotice':notice},'smartstoreChannelProduct':{'naverShoppingRegistration':True}}
 
-    @r.post('/publish')
-    def publish(p:Publish):
+    def publish_impl(p:Publish):
         if not p.approved or os.getenv('OWNERCLAN_ENABLE_WRITES')!='1': raise HTTPException(403,'실제 등록 비활성화 또는 승인 필요')
         # Validate durable storage before any upstream request.
         with ledger(True) as (c,ph,table):
@@ -719,8 +720,32 @@ def make_router(commerce_token,commerce):
         content=detail['html']
         payload={'originProduct':{'statusType':'SALE','saleType':'NEW','leafCategoryId':category,'name':x['name'],'detailContent':content,'images':{'representativeImage':{'url':image}},'salePrice':x['sale'],'stockQuantity':x['stock'],'deliveryInfo':delivery,'detailAttribute':a},'smartstoreChannelProduct':dict(m['smartstoreChannelProduct'],channelProductDisplayStatusType='ON')}
         reserve(p.key)
-        result=naver('POST','/v2/products',json=payload)
+        try:
+            result=naver('POST','/v2/products',json=payload)
+        except HTTPException as e:
+            # Explicit upstream validation rejection means no product was created.
+            if re.match(r'네이버 POST /v2/products HTTP (400|401|403|422)\b',str(e.detail)):
+                with ledger(True) as (c,ph,table):
+                    c.execute(f'DELETE FROM {table} WHERE key={ph} AND state={ph}',(p.key,'pending'))
+            else:
+                with ledger(True) as (c,ph,table):
+                    c.execute(f'UPDATE {table} SET result={ph} WHERE key={ph}',(json.dumps({'error':str(e.detail)},ensure_ascii=False),p.key))
+            raise
         complete(p.key,result); return result
+    @r.post('/publish')
+    def publish(p:Publish):
+        try:
+            return publish_impl(p)
+        except HTTPException as e:
+            detail=e.detail
+            if isinstance(detail,dict) and detail.get('ai_stage'):
+                print(f'[PUBLISH AI] {p.key} stage={detail["ai_stage"]}',flush=True)
+            else:
+                print(f'[PUBLISH FAILED] {p.key} HTTP {e.status_code}: {str(detail)[:2500]}',flush=True)
+            raise
+        except Exception as e:
+            print(f'[PUBLISH INTERNAL] {p.key} {type(e).__name__}',flush=True)
+            raise
     @r.post('/publish/batch')
     def publish_batch(batch:BatchPublish):
         if os.getenv('OWNERCLAN_ENABLE_WRITES')!='1' or not all(p.approved for p in batch.items):
