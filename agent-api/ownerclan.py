@@ -21,7 +21,51 @@ def checked(r):
     try: return r.json()
     except ValueError: raise HTTPException(502, '상위 API가 JSON을 반환하지 않았습니다')
 
+from email.utils import parsedate_to_datetime
+
+_auth_lock=threading.Lock()
+_cached_token=None
+_token_until=0.0
+_auth_until=0.0
+
+def retry_delay(value):
+    try:
+        return max(1,math.ceil(float(value)))
+    except (ValueError,TypeError,OverflowError):
+        try: return max(1,math.ceil(parsedate_to_datetime(value).timestamp()-time.time()))
+        except (ValueError,TypeError,OverflowError,AttributeError): return 60
+
+def token_lifetime(t):
+    try:
+        part=t.split('.')[1]
+        exp=float(json.loads(base64.urlsafe_b64decode(part+'='*(-len(part)%4)))['exp'])
+        return max(0,exp-time.time()-30)
+    except (ValueError,TypeError,KeyError,IndexError,OverflowError): return 300
+
 def token():
+    global _cached_token,_token_until,_auth_until
+    fixed=os.getenv('OWNERCLAN_TOKEN')
+    if fixed: return fixed
+    with _auth_lock:
+        now=time.monotonic()
+        if _cached_token and now<_token_until: return _cached_token
+        if now<_auth_until:
+            delay=math.ceil(_auth_until-now)
+            raise HTTPException(429,f'오너클랜 인증 호출 제한: {delay}초 후 재시도',headers={'Retry-After':str(delay)})
+        try: t=_fetch_token()
+        except HTTPException as e:
+            if e.status_code==429: _auth_until=time.monotonic()+retry_delay((e.headers or {}).get('Retry-After'))
+            raise
+        _cached_token=t
+        _token_until=time.monotonic()+token_lifetime(t)
+        return t
+
+def invalidate_token(t):
+    global _cached_token,_token_until
+    with _auth_lock:
+        if _cached_token==t: _cached_token=None; _token_until=0
+
+def _fetch_token():
     t=os.getenv('OWNERCLAN_TOKEN')
     if t: return t
     if not os.getenv('OWNERCLAN_ID') or not os.getenv('OWNERCLAN_PASSWORD'):
@@ -29,6 +73,9 @@ def token():
     try: r=requests.post('https://auth.ownerclan.com/auth',json={'service':'ownerclan','userType':'seller','username':os.environ['OWNERCLAN_ID'],'password':os.environ['OWNERCLAN_PASSWORD']},timeout=(5,20))
     except requests.Timeout: raise HTTPException(504,'오너클랜 인증 시간 초과')
     except requests.RequestException: raise HTTPException(502,'오너클랜 인증 연결 실패')
+    if r.status_code==429:
+        delay=retry_delay(r.headers.get('Retry-After'))
+        raise HTTPException(429,f'오너클랜 인증 호출 제한: {delay}초 후 재시도',headers={'Retry-After':str(delay)})
     if not r.ok: raise HTTPException(502,f'오너클랜 인증 HTTP {r.status_code}')
     try: d=r.json()
     except ValueError: d=r.text.strip()
@@ -48,13 +95,19 @@ def gql(q,t,read_timeout=30):
         try:
             return _gql(q,t,read_timeout)
         except HTTPException as e:
-            if e.status_code==429: _next_call=time.monotonic()+60
+            if e.status_code==429: _next_call=time.monotonic()+retry_delay((e.headers or {}).get('Retry-After'))
+            if e.status_code==401 and not os.getenv('OWNERCLAN_TOKEN'):
+                invalidate_token(t)
+                return _gql(q,token(),read_timeout)
             raise
 
 def _gql(q,t,read_timeout=30):
     try:
         resp=requests.post('https://api.ownerclan.com/v1/graphql',json={'query':q},headers={'Authorization':'Bearer '+t},timeout=(5,read_timeout))
-        if resp.status_code==429: raise HTTPException(429,'오너클랜 호출 제한: 60초 후 다시 시도하세요.')
+        if resp.status_code==401: raise HTTPException(401,'오너클랜 토큰 만료 또는 인증 실패')
+        if resp.status_code==429:
+            delay=retry_delay(resp.headers.get('Retry-After'))
+            raise HTTPException(429,f'오너클랜 호출 제한: {delay}초 후 재시도',headers={'Retry-After':str(delay)})
         d=checked(resp)
     except requests.exceptions.Timeout:
         raise HTTPException(504,f'오너클랜 응답 시간 초과 ({read_timeout}초).')
@@ -377,6 +430,22 @@ def clean_detail(content): return supplier_detail(content)['html']
 
 def make_router(commerce_token,commerce):
     r=APIRouter(prefix='/ownerclan',dependencies=[Depends(require_admin)])
+    snapshots = {}
+    snapshot_lock = threading.Lock()
+    def remember(raw):
+        if not raw.get('content'): return
+        with snapshot_lock:
+            now=time.monotonic()
+            for key, (stamp, _) in list(snapshots.items()):
+                if now-stamp>1800: snapshots.pop(key,None)
+            snapshots[raw['key']]=(now,raw.copy())
+            while len(snapshots)>500: snapshots.pop(next(iter(snapshots)))
+    def saved(key):
+        with snapshot_lock:
+            entry=snapshots.get(key)
+            if not entry or time.monotonic()-entry[0]>1800:
+                raise HTTPException(409,'검색 시 저장된 상세 정보 없음 또는 만료(30분). 다시 검색하세요.')
+            return entry[1].copy()
     def naver(method,path,**kwargs):
         try:
             t=commerce_token()
@@ -415,7 +484,7 @@ def make_router(commerce_token,commerce):
         deadline=time.monotonic()+45
         warnings=[]; raw_items={}; more=False; partial=False
         basic_fields='key name price fixedPrice shippingFee status images(size: large) category { fullName }'
-        detail_fields='key name price fixedPrice shippingFee status adultOnly returnable openmarketSellable images(size: large) options { price quantity optionAttributes { name value } } category { fullName } production origin'
+        detail_fields=FIELDS+' content'
         calls = 0
         def read(q):
             nonlocal calls
@@ -486,6 +555,7 @@ def make_router(commerce_token,commerce):
                 raw=normalize_images(raw)
             except HTTPException as e:
                 warnings.append(str(e.detail));partial=True;break
+            remember(raw)
             checked_count+=1
             issue=mismatch(raw,s.keyword)
             if issue:
@@ -583,9 +653,10 @@ def make_router(commerce_token,commerce):
         used=used_keys()
         if len(used)>=100: raise HTTPException(409,'등록 한도 소진')
         if p.key in used: raise HTTPException(409,'이미 등록 또는 시도한 상품입니다. 등록 기록을 확인하세요.')
-        raw=gql('query { item(key: '+json.dumps(p.key)+') { '+FIELDS+' } }',token())['item']
+        raw=gql('query { item(key: '+json.dumps(p.key)+') { '+FIELDS+' content } }',token())['item']
         if not isinstance(raw,dict) or raw.get('key')!=p.key: raise HTTPException(502,'상품 정보 불일치')
         raw=normalize_images(raw)
+        remember(raw)
         issue=mismatch(raw,p.settings.keyword)
         if issue: raise HTTPException(409,issue)
         x,rec,reasons,ready=assess(raw,p.settings)
@@ -685,11 +756,11 @@ def make_router(commerce_token,commerce):
             existing=naver('POST','/v1/products/search',json=dict(searchKeywordType='SELLER_CODE',sellerManagementCode='OC_'+p.key,page=1,size=1))
             if not isinstance(existing,dict) or type(existing.get('totalElements')) is not int or existing.get('totalElements')!=0 or existing.get('contents'):
                 raise HTTPException(409,'네이버에 동일 코드 상품이 있거나 중복 확인이 불가능합니다. 판매자 관리코드 OC_'+p.key+' 확인 필요')
-        t=token(); raw=gql('query { item(key: '+json.dumps(p.key)+') { '+FIELDS+' content } }',t)['item']
+        raw=saved(p.key)
         if not isinstance(raw,dict) or raw.get('key')!=p.key: raise HTTPException(409,'상품 코드 불일치')
         x=eligible(raw,p.settings.minimum,p.settings.maximum,p.settings.margin,p.settings.fee)
         if x and mismatch(x,p.settings.keyword): raise HTTPException(409,'상품명·구성이 검색 조건과 다릅니다. 다시 검색하세요.')
-        if not x or x['cost']!=p.expected_cost or x['sale']!=p.expected_sale: raise HTTPException(409,'상품 상태/가격 변경: 다시 검색 및 승인')
+        if not x or x['cost']!=p.expected_cost or x['sale']!=p.expected_sale: raise HTTPException(409,'저장된 상품의 판매 조건 또는 가격 불일치: 다시 검색 및 승인')
         if x.get('fixedPrice') and float(x['fixedPrice'])!=x['sale']: raise HTTPException(400,'소비자 준수 가격이 계산 판매가와 다릅니다. 가격 정책 확인 필요')
         m=p.metadata or automatic_metadata(x,p.ai_answers)
         if not all(k in m for k in ('leafCategoryId','deliveryInfo','detailAttribute','smartstoreChannelProduct')) or not x.get('content'): raise HTTPException(400,'검증된 필수 상품 정보 및 원본 상세 설명 필요')

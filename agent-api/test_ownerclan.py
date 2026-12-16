@@ -84,12 +84,14 @@ class OfflineTests(unittest.TestCase):
         x=item(1); x['content']='<p>원본 설명</p><img src="https://supplier.example/detail.jpg">'; y=oc.eligible(x,1000,50000,20,6)
         metadata={'leafCategoryId':'12345678','deliveryInfo':{'deliveryFee':{'deliveryFeeType':'FREE'}},'detailAttribute':{'productInfoProvidedNotice':{'productInfoProvidedNoticeType':'ETC'},'originAreaInfo':{'originAreaCode':'00'},'afterServiceInfo':{'afterServiceTelephoneNumber':'000-0000-0000'},'minorPurchasable':True},'smartstoreChannelProduct':{'naverShoppingRegistration':True}}
         req=dict(key=x['key'],settings=SETTINGS,approved=True,expected_cost=y['cost'],expected_sale=y['sale'],metadata=metadata)
+        with patch.object(oc,'gql',return_value={'item':x}):
+            self.assertEqual(self.client.post('/ownerclan/recheck',json=req).status_code,200)
         class Resp:
             ok=True
             def __init__(self,d):self.d=d
             def json(self):return self.d
         results=[Resp({'last':True}),Resp({'images':[{'url':'https://naver.example/original.jpg'}]}),Resp({'originProductNo':123,'smartstoreChannelProductNo':456})]
-        with patch.object(oc,'gql',return_value={'item':x}),patch.object(oc,'photo',return_value=Image.new('RGB',(200,200),'red')),patch.object(oc.requests,'request',side_effect=results) as calls:
+        with patch.object(oc,'gql',side_effect=AssertionError('publish must not call Ownerclan')),patch.object(oc,'token',side_effect=AssertionError('publish must not authenticate')),patch.object(oc,'photo',return_value=Image.new('RGB',(200,200),'red')),patch.object(oc.requests,'request',side_effect=results) as calls:
             res=self.client.post('/ownerclan/publish',json=req)
         self.assertEqual(res.status_code,200,res.text);self.assertEqual(calls.call_count,3)
         payload=calls.call_args.kwargs['json']['originProduct']; self.assertEqual(payload['images']['representativeImage']['url'],'https://naver.example/original.jpg');self.assertIn('https://supplier.example/detail.jpg',payload['detailContent']);self.assertIn('원본 설명',payload['detailContent']);self.assertIn(x['key'],oc.used_keys())
@@ -97,7 +99,9 @@ class OfflineTests(unittest.TestCase):
         x=item(1); y=oc.eligible(x,1000,50000,20,6)
         metadata={'leafCategoryId':'12345678','deliveryInfo':{'deliveryFee':{'deliveryFeeType':'FREE'}},'detailAttribute':{'productInfoProvidedNotice':{'productInfoProvidedNoticeType':'ETC'},'originAreaInfo':{'originAreaCode':'00'},'afterServiceInfo':{'afterServiceTelephoneNumber':'000-0000-0000'},'minorPurchasable':True},'smartstoreChannelProduct':{'naverShoppingRegistration':True}}
         req=dict(key=x['key'],settings=SETTINGS,approved=True,expected_cost=y['cost'],expected_sale=y['sale'],metadata=metadata)
-        with patch.object(oc,'gql',side_effect=[{'item':None},{'item':x}]),patch.object(oc,'photo',return_value=Image.new('RGB',(200,200))),patch.object(oc.requests,'request') as n:
+        with patch.object(oc,'gql',return_value={'item':x}):
+            self.assertEqual(self.client.post('/ownerclan/recheck',json=req).status_code,200)
+        with patch.object(oc,'gql',side_effect=AssertionError('publish must not call Ownerclan')),patch.object(oc,'token',side_effect=AssertionError('publish must not authenticate')),patch.object(oc,'photo',return_value=Image.new('RGB',(200,200))),patch.object(oc.requests,'request') as n:
             n.return_value.ok=True
             n.return_value.json.side_effect=[{'last':True},{'images':[{'url':'https://naver.example/photo.jpg'}]},{'originProductNo':123}]
             res=self.client.post('/ownerclan/publish/batch',json={'items':[dict(req,key='Wmissing'),req]})

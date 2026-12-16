@@ -1251,12 +1251,14 @@
         } catch {
           throw Error(`서버 응답 오류 (HTTP ${r.status})`);
         }
-        if (!r.ok)
-          throw Error(
+        if (!r.ok) {
+          const err = Error(
             typeof d.detail === "string"
               ? d.detail
               : JSON.stringify(d.detail || d),
           );
+          err.status=r.status; err.retryAfter=Number(r.headers.get("Retry-After"))||60; throw err;
+        }
         return d;
       }
       function show(logged) {
@@ -1823,13 +1825,20 @@
           // Separate requests avoid a long batch exceeding Render's request timeout.
           for (const [i, {r, metadata}] of ready.entries()) {
             $("feedback").textContent = `등록 중 ${i+1}/${ready.length} · 성공 ${success} · 실패 ${failed}`;
-            r.log.textContent = "공급사 정보 및 스토어 정책 자동 확인 → 네이버 등록 중…";
+            r.log.textContent = "검색 시 저장된 상품 정보 및 스토어 정책 확인 → 네이버 등록 중…";
             try {
               const payload = {key:r.x.key, settings, approved:true, expected_cost:r.x.cost, expected_sale:r.x.sale, metadata, ai_answers:{}};
-              let d;
+              let d, rateRetried=false;
               for (let attempt=0; attempt<4; attempt++) {
                 try { d=await api("publish",payload); break; }
                 catch(e) {
+                  if(e.status===429 && !rateRetried && e.retryAfter<=90) {
+                    rateRetried=true;
+                    r.log.textContent=`API 호출 제한 · ${e.retryAfter}초 대기 후 자동 재시도`;
+                    $("feedback").textContent=r.log.textContent;
+                    await new Promise(resolve=>setTimeout(resolve,e.retryAfter*1000+1000));
+                    attempt--; continue;
+                  }
                   let task; try { task=JSON.parse(e.message); } catch { throw e; }
                   if (!task.ai_stage || attempt===3) throw e;
                   r.log.textContent="무료 로컬 AI 등록 정보 분석 중…";
@@ -1848,7 +1857,7 @@
               r.cb.checked = false; r.cb.disabled = true; r.done = true;
               r.single.disabled = true; r.refresh.disabled = true; r.msg.textContent = "등록 완료";
               success++;
-            } catch(e) { failed++; errors.push(r.x.key + ": " + e.message); r.log.textContent = "등록 실패: " + e.message; }
+            } catch(e) { failed++; errors.push(r.x.key + ": " + e.message); r.log.textContent = "등록 실패: " + e.message; if(e.status===429) { errors.push(`호출 제한으로 남은 ${ready.length-i-1}개 등록 보류`); break; } }
           }
         } finally {
           publishing = false; $("dashboard").inert = false; $("search").disabled = false;
