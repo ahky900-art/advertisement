@@ -218,6 +218,9 @@ class Publish(Candidate):
     metadata:dict
 
 
+class BatchPublish(BaseModel):
+    items:list[Publish]=Field(min_length=1,max_length=10)
+
 def assess(raw,s):
     x=eligible(raw,s.minimum,s.maximum,s.margin,s.fee)
     rec=recommendation(raw,s);reasons=[]
@@ -389,9 +392,10 @@ def make_router(commerce_token,commerce):
         try:
             resp=requests.request(method,commerce+path,headers={'Authorization':'Bearer '+t},timeout=(5,35),**kwargs)
             if not resp.ok:
-                try: code=resp.json().get('code','')
-                except ValueError: code=''
-                raise HTTPException(502,f'네이버 HTTP {resp.status_code} {code}')
+                try:
+                    err=resp.json(); code=err.get('code',''); message=err.get('message',''); fields=err.get('invalidInputs',[])
+                except (ValueError,AttributeError): code=message=''; fields=[]
+                raise HTTPException(502,f'네이버 HTTP {resp.status_code} {code}: {message} {json.dumps(fields,ensure_ascii=False)}'[:2500])
             return checked(resp)
         except requests.Timeout: raise HTTPException(504,'네이버 API 응답 시간 초과')
         except requests.RequestException: raise HTTPException(502,'네이버 API 연결 실패')
@@ -627,7 +631,6 @@ def make_router(commerce_token,commerce):
             raise HTTPException(400,'공급사 상세 설명 또는 이미지 주소 확인 필요: 누락된 이미지가 있는 상품은 등록하지 않습니다.')
         original=photo(x['images'][0])
         # Reserve before external writes, retain ambiguous attempts for manual reconciliation.
-        reserve(p.key)
         def upload(filename,picture):
             d=naver('POST','/v1/product-images/upload',files={'imageFiles':(filename,jpeg(picture),'image/jpeg')})
             urls=[im['url'] for im in d.get('images',[])]
@@ -637,8 +640,25 @@ def make_router(commerce_token,commerce):
         a=dict(a); a['sellerCodeInfo']={'sellerManagementCode':'OC_'+p.key}
         content=detail['html']
         payload={'originProduct':{'statusType':'SALE','saleType':'NEW','leafCategoryId':category,'name':x['name'],'detailContent':content,'images':{'representativeImage':{'url':image}},'salePrice':x['sale'],'stockQuantity':x['stock'],'deliveryInfo':delivery,'detailAttribute':a},'smartstoreChannelProduct':dict(m['smartstoreChannelProduct'],channelProductDisplayStatusType='ON')}
+        reserve(p.key)
         result=naver('POST','/v2/products',json=payload)
         complete(p.key,result); return result
+    @r.post('/publish/batch')
+    def publish_batch(batch:BatchPublish):
+        if os.getenv('OWNERCLAN_ENABLE_WRITES')!='1' or not all(p.approved for p in batch.items):
+            raise HTTPException(403,'실제 등록 활성화 및 전체 승인 필요')
+        if len({p.key for p in batch.items})!=len(batch.items):
+            raise HTTPException(400,'중복 상품 선택')
+        results=[]
+        for p in batch.items:
+            try:
+                result=publish(p)
+                results.append({'key':p.key,'ok':True,'result':result})
+            except HTTPException as e:
+                results.append({'key':p.key,'ok':False,'error':str(e.detail),'status':e.status_code})
+            except Exception:
+                results.append({'key':p.key,'ok':False,'error':'내부 오류: 등록 기록 확인 후 재시도','status':500})
+        return {'items':results,'success':sum(x['ok'] for x in results),'failed':sum(not x['ok'] for x in results)}
     combined=APIRouter()
     from fastapi.responses import FileResponse
     @combined.get('/ownerclan/engine-v14.js',include_in_schema=False)

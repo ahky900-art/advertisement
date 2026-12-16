@@ -1216,10 +1216,11 @@
               필수 정보를 확인하세요.
             </p>
             <label class="check"
-              ><input id="approveAll" type="checkbox" />등록 가능한 모든 후보의
-              판매 조건 및 필수 정보 검토 완료</label
+              ><input id="approveAll" type="checkbox" />등록 가능한 추천 상품 전체 선택</label
             ><button id="publish" disabled>선정 상품 일괄 등록</button>
             <p id="feedback" role="alert"></p>
+            <button id="reviewTemplate" class="secondary">공통 등록 정보 적용 / 설정</button>
+            <p>추천 상품은 기본 선택됩니다. 등록 정보가 준비된 상품만 실제 등록하며, 최종 확인은 한 번만 진행합니다.</p>
             <div id="results"><p>상품 탐색에서 먼저 검색해 주세요.</p></div>
           </section>
         </div>
@@ -1762,12 +1763,14 @@
             ta.value = $("template").value;
             const label = node(
               "label",
-              "사진 사용권, 판매 조건, 가격, 상세 설명 및 필수 정보 확인 완료",
+              "이 상품 등록 대상으로 선택",
               a,
             );
             label.className = "check";
             const cb = node("input", "", label);
             cb.type = "checkbox";
+            cb.checked = x.eligible;
+            cb.onchange = () => { $("approveAll").checked = false; syncButtons(); };
             const log = node("pre", "", a);
             if (!x.eligible) {
               cb.disabled = true;
@@ -1785,7 +1788,7 @@
           compare();
           syncButtons();
           $("publish").disabled =
-            !rows.some((r) => !r.cb.disabled) || !writeReady;
+            !rows.some((r) => !r.cb.disabled);
         } catch (e) {
           $("results").textContent = "검색에 실패했습니다.";
           status.classList.add("error");
@@ -1800,105 +1803,42 @@
         );
         await publishRows(selected);
       };
+      let publishing = false;
+      $("reviewTemplate").onclick = () => { if (!$("template").value.trim()) { page("store"); return; } $("applyTemplate").click(); };
       async function publishRows(selected) {
-        if (!selected.length) {
-          $("feedback").textContent = "승인한 상품을 선택하세요.";
-          return;
+        if (publishing) return;
+        if (!selected.length) { $("feedback").textContent = "등록할 상품을 선택하세요."; return; }
+        if (!writeReady) { await checkStore(); if (!writeReady) { $("feedback").textContent = $("ready").textContent; return; } }
+        const ready = [], blocked = [];
+        for (const r of selected) {
+          const reason = r.done || !r.x.eligible ? "등록 불가 또는 완료" : r.dirty ? "변경한 양식 적용 필요" : missing(r);
+          if (reason) { r.log.textContent = "보류: " + reason; blocked.push(r); continue; }
+          ready.push({r, metadata: JSON.parse(r.ta.value)});
         }
-        if (
-          !writeReady ||
-          selected.some(
-            (r) =>
-              r.done ||
-              r.cb.disabled ||
-              !r.x.eligible ||
-              (!r.cb.checked && !$("approveAll").checked),
-          )
-        )
-          return;
-        const bad = selected.find((r) => r.dirty || missing(r));
-        if (bad) {
-          bad.msg.textContent = $("feedback").textContent =
-            bad.x.key +
-            " · " +
-            (bad.dirty ? "변경한 양식 적용 필요" : missing(bad));
-          bad.msg.scrollIntoView();
-          return;
-        }
-        let approved;
-        try {
-          approved = selected.map((r) => {
-            const m = JSON.parse(r.ta.value),
-              a = m.detailAttribute;
-            if (
-              !m.leafCategoryId ||
-              !m.deliveryInfo ||
-              !m.smartstoreChannelProduct ||
-              !a ||
-              !a.productInfoProvidedNotice ||
-              !Object.keys(a.productInfoProvidedNotice).length ||
-              !a.originAreaInfo ||
-              !Object.keys(a.originAreaInfo).length ||
-              !a.afterServiceInfo ||
-              !Object.keys(a.afterServiceInfo).length ||
-              typeof a.minorPurchasable !== "boolean"
-            )
-              throw Error(r.x.key + " 필수 등록 정보 미완성");
-            return { r, metadata: m };
-          });
-        } catch (e) {
-          $("feedback").textContent = "메타데이터 JSON 오류: " + e.message;
-          return;
-        }
-        if (
-          !confirm(
-            "스마트스토어에 실제 판매 상태로 등록할까요?\n" +
-              selected
-                .map(
-                  (r) =>
-                    r.x.name + " · " + won(r.x.sale) + " · " + r.x.stock + "개",
-                )
-                .join("\n"),
-          )
-        )
-          return;
-        $("publish").disabled = true;
-        $("search").disabled = true;
+        if (!ready.length) { $("feedback").textContent = "등록 정보가 부족합니다. 상품별 보류 사유를 확인하고 스토어 설정에서 공통 정보를 적용하세요."; return; }
+        if (!confirm("아래 상품을 실제 판매 상태로 등록합니다. 사진 사용권, 판매 조건 및 상품별 필수 정보가 정확함을 확인했습니까?\n" + ready.map(({r}) => r.x.name + " · " + won(r.x.sale)).join("\n") + (blocked.length ? "\n정보 부족으로 제외: " + blocked.length + "개" : ""))) return;
+        publishing = true;
+        $("publish").disabled = true; $("search").disabled = true;
         $("dashboard").inert = true;
-        $("feedback").textContent = "등록 중…";
+        let success = 0, failed = 0;
         try {
-          for (const { r, metadata } of approved) {
+          // Separate requests avoid a long batch exceeding Render's request timeout.
+          for (const [i, {r, metadata}] of ready.entries()) {
+            $("feedback").textContent = `등록 중 ${i+1}/${ready.length} · 성공 ${success} · 실패 ${failed}`;
+            r.log.textContent = "네이버 등록 요청 중…";
             try {
-              const d = await api("publish", {
-                key: r.x.key,
-                settings,
-                approved: true,
-                expected_cost: r.x.cost,
-                expected_sale: r.x.sale,
-                metadata,
-              });
-              r.log.textContent = "등록 완료: " + JSON.stringify(d);
-              r.cb.checked = false;
-              r.cb.disabled = true;
-              r.done = true;
-              r.single.disabled = true;
-              r.refresh.disabled = true;
-              r.msg.textContent = "등록 완료";
-              syncButtons();
-              draw();
-            } catch (e) {
-              r.log.textContent =
-                "실패/중단: " + e.message + " (등록 시도 기록 확인 후 재시도)";
-              break;
-            }
+              const d = await api("publish", {key:r.x.key, settings, approved:true, expected_cost:r.x.cost, expected_sale:r.x.sale, metadata});
+              r.log.textContent = "등록 완료 · " + JSON.stringify(d);
+              r.cb.checked = false; r.cb.disabled = true; r.done = true;
+              r.single.disabled = true; r.refresh.disabled = true; r.msg.textContent = "등록 완료";
+              success++;
+            } catch(e) { failed++; r.log.textContent = "등록 실패: " + e.message; }
           }
         } finally {
-          $("dashboard").inert = false;
-          $("feedback").textContent = "상품별 등록 결과를 확인하세요.";
+          publishing = false; $("dashboard").inert = false; $("search").disabled = false;
           $("approveAll").checked = false;
-          $("search").disabled = false;
-          $("publish").disabled =
-            !writeReady || !rows.some((r) => !r.cb.disabled);
+          $("feedback").textContent = `일괄 등록 종료 · 성공 ${success}개 / 실패 ${failed}개 / 정보 부족 ${blocked.length}개. 실패 상품은 등록 기록 확인 후 재시도하세요.`;
+          syncButtons(); draw();
         }
       }
 
@@ -1935,7 +1875,7 @@
           syncButtons();
           $("storeCount").textContent = d.total ?? "—";
           $("publish").disabled =
-            !writeReady || !rows.some((r) => !r.cb.disabled);
+            publishing || !rows.some((r) => !r.cb.disabled);
           $("naverStatus").textContent = $("ready").textContent;
         } catch (e) {
           writeReady = false;
@@ -1967,7 +1907,7 @@
             rows.forEach((r) => {
               r.ta.value = $("template").value;
               r.dirty = false;
-              r.cb.checked = false;
+              r.cb.checked = !r.cb.disabled;
             });
           $("approveAll").checked = false;
         } catch (e) {
@@ -2157,8 +2097,8 @@
         }
         const a = m?.detailAttribute;
         return [
-          !m?.leafCategoryId && "카테고리",
-          !m?.deliveryInfo?.deliveryFee && "배송 정보",
+          !/^\d+$/.test(String(m?.leafCategoryId || "")) && "카테고리",
+          m?.deliveryInfo?.deliveryFee?.deliveryFeeType !== "FREE" && "무료 배송 정보",
           !a?.afterServiceInfo?.afterServiceTelephoneNumber && "A/S",
           !a?.originAreaInfo?.originAreaCode && "원산지 코드",
           !a?.productInfoProvidedNotice?.productInfoProvidedNoticeType &&
@@ -2414,16 +2354,17 @@
           }
           if (!cb.checked && !$("approveAll").checked) {
             msg.textContent =
-              "위의 사진 사용권 및 필수 정보 확인란에 체크하세요.";
+              "등록할 상품을 선택하세요.";
             cb.focus();
             return;
           }
           await publishRows([r]);
         };
       }
+      $("approveAll").onchange = () => { for (const r of rows) if (!r.cb.disabled) r.cb.checked = $("approveAll").checked; syncButtons(); };
       function syncButtons() {
         $("publish").disabled =
-          !writeReady || !rows.some((r) => !r.cb.disabled);
+          publishing || !rows.some((r) => !r.cb.disabled);
         $("approveAll").disabled = !rows.some((r) => !r.cb.disabled);
         for (const r of rows)
           r.single.textContent = r.done

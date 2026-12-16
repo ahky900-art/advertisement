@@ -93,6 +93,18 @@ class OfflineTests(unittest.TestCase):
             res=self.client.post('/ownerclan/publish',json=req)
         self.assertEqual(res.status_code,200,res.text);self.assertEqual(calls.call_count,3)
         payload=calls.call_args.kwargs['json']['originProduct']; self.assertEqual(payload['images']['representativeImage']['url'],'https://naver.example/original.jpg');self.assertIn('https://supplier.example/detail.jpg',payload['detailContent']);self.assertIn('원본 설명',payload['detailContent']);self.assertIn(x['key'],oc.used_keys())
+    def test_batch_continues_after_failure(self):
+        x=item(1); y=oc.eligible(x,1000,50000,20,6)
+        metadata={'leafCategoryId':'12345678','deliveryInfo':{'deliveryFee':{'deliveryFeeType':'FREE'}},'detailAttribute':{'productInfoProvidedNotice':{'productInfoProvidedNoticeType':'ETC'},'originAreaInfo':{'originAreaCode':'00'},'afterServiceInfo':{'afterServiceTelephoneNumber':'000-0000-0000'},'minorPurchasable':True},'smartstoreChannelProduct':{'naverShoppingRegistration':True}}
+        req=dict(key=x['key'],settings=SETTINGS,approved=True,expected_cost=y['cost'],expected_sale=y['sale'],metadata=metadata)
+        with patch.object(oc,'gql',side_effect=[{'item':None},{'item':x}]),patch.object(oc,'photo',return_value=Image.new('RGB',(200,200))),patch.object(oc.requests,'request') as n:
+            n.return_value.ok=True
+            n.return_value.json.side_effect=[{'last':True},{'images':[{'url':'https://naver.example/photo.jpg'}]},{'originProductNo':123}]
+            res=self.client.post('/ownerclan/publish/batch',json={'items':[dict(req,key='Wmissing'),req]})
+        self.assertEqual(res.status_code,200,res.text)
+        self.assertEqual(res.json()['success'],1)
+        self.assertEqual(res.json()['failed'],1)
+
     def test_write_disabled(self):
         with patch.dict(os.environ,{'OWNERCLAN_ENABLE_WRITES':'0'}):
             r=self.client.post('/ownerclan/publish',json=dict(key='W1',settings=SETTINGS,approved=True,expected_cost=1,expected_sale=2,metadata={}))
