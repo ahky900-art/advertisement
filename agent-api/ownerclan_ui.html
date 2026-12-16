@@ -948,13 +948,14 @@
               >
             </p>
             <details id="strategy" hidden>
-              <summary>상품 선정 기준과 제외 내역</summary>
+              <summary>추천 순위 기준</summary>
               <div id="bands"></div>
               <p>
-                상품명과 카테고리에서 검색한 품목을 찾고, 요청하지 않은 관련품과
-                세트를 거릅니다. 배송비 포함 원가가 낮은 순서대로 재고와 판매
-                조건을 확인합니다. 수량과 중량이 다를 수 있어요. 포장 한 개
-                기준이며 단위당 가격은 아닙니다.
+                조회된 상품을 코드별로 한 번씩만 세고, 요청한 개수만큼 순서대로
+                보여줘요. 판매 제한이나 등록 이력이 있는 상품은 뒤로 보냅니다.
+                본품과 관련 구성을 구분하고, GPU 판별 결과는 순위에만
+                반영합니다. 비슷한 조건에서는 손실이 없는 상품과 배송비 포함
+                원가가 낮은 상품이 먼저예요. 수량과 중량은 별도로 확인하세요.
               </p>
             </details>
             <div id="status" class="notice" role="status"></div>
@@ -1102,10 +1103,9 @@
               ><button class="secondary" id="csv">CSV 저장 ↓</button>
             </div>
             <p>
-              등록 조건을 통과한 후보를 먼저 선정하고, 빈자리는 검토용 후보로
-              채워 배송비 포함 원가가 낮은 순으로 보여줍니다. 예상 잔액은 주문당
-              광고비를 뺀 예상 이익입니다. 중량이나 묶음 수량은 상품명에서
-              확인하세요.
+              검색한 품목과의 관련성, 판매 조건, 배송비 포함 원가 순으로
+              비교하세요. 검토용 상품도 추천 수에 포함되며, 실제 등록에는 별도
+              확인이 필요합니다.
             </p>
             <div id="compare"></div>
             <details>
@@ -1420,26 +1420,34 @@
           return {
             ...x,
             ai: label,
-            eligible: x.eligible && label === "main",
-            excluded: label !== "main",
+            eligible: x.eligible,
             reasons: [reason, ...(x.reasons || [])],
           };
         };
-        const sorted = pool
-          .map(annotate)
-          .filter((x) => x.ai === "main")
-          .sort(
-            (a, b) =>
-              Number(b.eligible) - Number(a.eligible) || a.cost - b.cost,
-          );
-        d.items = sorted.slice(0, d.pick_limit).sort((a, b) => a.cost - b.cost);
+        // Preserve every SKU. AI affects order, never authorization.
+        const score = (x) => {
+          const [blocked, intent, ...tail] = x.rank;
+          return [
+            blocked,
+            intent * 2 + { main: 0, unsure: 1, other: 3 }[x.ai],
+            ...tail,
+          ];
+        };
+        const sorted = pool.map(annotate).sort((a, b) => {
+          const u = score(a),
+            v = score(b);
+          for (let i = 0; i < u.length; i++)
+            if (u[i] !== v[i]) return u[i] - v[i];
+          return 0;
+        });
+        d.items = sorted.slice(0, d.pick_limit);
         d.catalog = d.catalog.map(annotate);
         const review = d.items.filter((x) => !x.eligible).length;
         d.warning = [
           d.search_warning,
-          review ? "검토 전용 " + review + "개 · 등록 불가" : "",
+          review ? "검토 전용 " + review + "개 · 등록 전 확인 필요" : "",
           d.items.length < d.requested
-            ? "검색 조건에 맞는 본품 후보가 부족합니다."
+            ? "서로 다른 상품 수가 요청 수보다 적습니다."
             : "",
         ]
           .filter(Boolean)
@@ -1448,7 +1456,7 @@
           "로컬 AI " +
           pool.length +
           "개 판별 · 본품 " +
-          sorted.length +
+          labels.filter((x) => x === "main").length +
           "개 · 다른 품목 " +
           labels.filter((x) => x === "other").length +
           "개 · 불확실 " +
@@ -1500,11 +1508,7 @@
               ($("filter").value === "picked" && picks.has(x.key)),
           );
         if ($("sort").value === "cost")
-          list.sort(
-            (a, b) =>
-              Number(!!a.excluded) - Number(!!b.excluded) ||
-              (a.cost ?? Infinity) - (b.cost ?? Infinity),
-          );
+          list.sort((a, b) => (a.cost ?? Infinity) - (b.cost ?? Infinity));
         if ($("sort").value === "profit")
           list.sort(
             (a, b) =>
@@ -1547,8 +1551,8 @@
               ? "추천 TOP " +
                   ([...picks].indexOf(x.key) + 1) +
                   (x.eligible ? "" : " · 검토용")
-              : x.excluded
-                ? "품목·구성 제외"
+              : x.related
+                ? "관련 구성"
                 : x.eligible
                   ? "등록 가능"
                   : "검토 필요",
@@ -1650,7 +1654,7 @@
           const plan = d.plan;
           $("strategy").hidden = !plan;
           $("bands").textContent = plan
-            ? `관련품·구성 불일치 ${plan.excluded}개 제외 · 상세 확인 ${plan.checked}개 · 조건 통과 ${plan.verified}개`
+            ? `관련 구성 등 ${plan.related ?? 0}개 포함 · 상세 확인 ${plan.checked}개 · 조건 통과 ${plan.verified}개`
             : "";
           status.textContent =
             (plan
@@ -1672,7 +1676,7 @@
             if (/^https:\/\//.test(x.images?.[0] || "")) im.src = x.images[0];
             const info = node(
               "p",
-              `${x.key} | 원가 ${x.cost}원 | 판매가 ${x.sale}원 | 등록 재고 ${x.stock ?? "미확인"} | 예상 건당 이익 ${x.estimated_profit}원 (${x.price_basis === "supplier_fixed" ? "공급사 지정가" : "원가 기반 추정"})`,
+              `${x.key} | 원가 ${won(x.cost)} | 판매가 ${won(x.sale)} | 등록 재고 ${x.stock ?? "미확인"} | 예상 건당 이익 ${won(x.estimated_profit)} (${!x.price_basis ? "가격 확인 필요" : x.price_basis === "supplier_fixed" ? "공급사 지정가" : "원가 기반 추정"})`,
               a,
             );
             const origin = node(
@@ -2046,7 +2050,7 @@
         root.replaceChildren();
         $("comparison").hidden = !rows.length;
         $("compTitle").textContent =
-          settings.keyword + " · 저가순 추천 " + rows.length + "개";
+          settings.keyword + " · 추천 " + rows.length + "개";
         rows.forEach(({ x }, i) => {
           const line = node("div", "", root);
           line.className = "line";
@@ -2058,8 +2062,18 @@
               "검토용 · " + (x.reasons?.join(" · ") || "정보 미확인"),
               title,
             );
-          if (x.ai === "main") node("small", "로컬 AI · 본품", title);
-          const profit = x.estimated_profit - spend();
+          if (x.eligible && x.ai)
+            node(
+              "small",
+              "AI 의견 · " +
+                {
+                  main: "본품",
+                  unsure: "품목 확인 필요",
+                  other: "다른 품목 가능성",
+                }[x.ai],
+              title,
+            );
+          const profit = net(x);
           node(
             "small",
             "도매 " + won(x.price) + " + 배송 " + won(x.shippingFee),
@@ -2110,7 +2124,7 @@
             x.sale,
             x.estimated_profit,
             spend(),
-            x.estimated_profit - spend(),
+            net(x),
             x.eligible ? "등록 가능" : "검토 필요",
           ]),
         ];
@@ -2418,30 +2432,35 @@
               ? "등록 준비 · 상세 재조회"
               : "이 상품 스마트스토어 등록";
       }
-      const net = (x) => x.estimated_profit - spend();
+      const net = (x) =>
+        Number.isFinite(x.estimated_profit)
+          ? x.estimated_profit - spend()
+          : null;
       const units = () =>
         Math.max(1, Math.min(10000, Math.floor(Number($("qty").value) || 1)));
       const position = (r) => rows.indexOf(r) + 1;
       function best() {
-        const ok = rows.filter((r) => r.x.eligible && !r.done);
-        return [...(ok.length ? ok : rows.filter((r) => !r.done))].sort(
-          (a, b) => net(b.x) - net(a.x),
-        )[0];
+        return (
+          rows.find((r) => !r.done && r.x.eligible) || rows.find((r) => !r.done)
+        );
       }
       function brief() {
         const r = best();
         if (!r) return "검토할 후보가 없습니다.";
+        const count = rows.filter((i) => i.x.eligible && !i.done).length;
         return (
-          (r.x.eligible
-            ? "등록 조건 통과 후보 중 "
-            : "등록 조건을 통과한 후보가 없습니다. 검토용 중 ") +
+          "추천 " +
+          rows.length +
+          "개 중 등록 가능 " +
+          count +
+          "개. " +
+          (count ? "등록 가능한 후보 중 " : "먼저 ") +
           position(r) +
-          "번의 건당 예상 이익이 " +
-          won(net(r.x)) +
-          "으로 가장 높아요. " +
-          (net(r.x) <= 0
-            ? "현재 광고비로는 이익이 남지 않아요."
-            : "판매량은 별도 확인이 필요해요.")
+          "번" +
+          (count ? "을 추천해요. " : "의 등록 조건을 확인하세요. ") +
+          (net(r.x) == null
+            ? "가격 확인이 필요해요."
+            : "광고비 차감 후 건당 예상 이익은 " + won(net(r.x)) + "입니다.")
         );
       }
       function draw() {
@@ -2460,12 +2479,22 @@
             i +
               1 +
               ". " +
-              (r.done ? "[등록 완료] " : r.x.eligible ? "" : "[검토용] ") +
+              (r.done
+                ? "[등록 완료] "
+                : r.x.related
+                  ? "[관련 구성] "
+                  : r.x.eligible
+                    ? ""
+                    : "[검토용] ") +
               r.x.name,
             b,
           );
           const v = net(r.x);
-          node("strong", won(v * units()), b).className = v < 0 ? "loss" : "";
+          node(
+            "strong",
+            v == null ? "가격 미확인" : won(v * units()),
+            b,
+          ).className = v < 0 ? "loss" : "";
           b.onclick = () => {
             page("review");
             $("pick" + i).scrollIntoView();
@@ -2518,7 +2547,7 @@
                 " / " +
                 units() +
                 "건 " +
-                won(net(r.x) * units()),
+                (net(r.x) == null ? "가격 미확인" : won(net(r.x) * units())),
             )
             .join("\n");
         if (/추천|뭐|먼저|올릴/.test(q)) return brief();

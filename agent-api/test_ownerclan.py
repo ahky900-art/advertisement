@@ -35,7 +35,7 @@ class OfflineTests(unittest.TestCase):
         x=item(1); x['options'][0]['quantity']=0
         with patch.object(oc,'gql',side_effect=[{'allItems':{'edges':[{'node':x}],'pageInfo':{'hasNextPage':False}}},{'item':x}]):
             d=self.client.post('/ownerclan/search',json=SETTINGS).json()
-        self.assertEqual(d['items'],[])
+        self.assertEqual(len(d['items']),1);self.assertFalse(d['items'][0]['eligible'])
         self.assertFalse(d['catalog'][0]['eligible'])
     def test_unknown_is_review_only(self):
         x=item(1); x['options'][0]['quantity']=None
@@ -181,11 +181,12 @@ class OfflineTests(unittest.TestCase):
             ('포항 과메기 10미',12000,0),('청어 과메기 10미',10000,5000),('꽁치 과메기 10미',11000,2000)])]
         d=self.auto_search(products,keyword='과메기',limit=2)
         self.assertEqual([x['cost'] for x in d['items']],[12000,13000])
-        self.assertEqual(d['plan']['excluded'],3)
+        self.assertEqual(d['plan']['related'],3)
         self.assertEqual(d['plan']['calls'],3)
-    def test_no_filler(self):
+    def test_related_after_main(self):
         d=self.auto_search([dict(item(1),name='장갑 거치대'),item(2)],limit=5)
-        self.assertEqual(len(d['items']),1)
+        self.assertEqual([x['key'] for x in d['items']],['W000002','W000001'])
+        self.assertFalse(d['items'][1]['eligible'])
         self.assertEqual(d['plan']['checked'],1)
     def test_category_mismatch(self):
         self.assertTrue(oc.mismatch(dict(name='유명 브랜드 노트북 15인치',category={'fullName':'디지털 > 노트북가방'}),'노트북'))
@@ -193,8 +194,8 @@ class OfflineTests(unittest.TestCase):
         x=item(1)
         with patch.object(oc,'gql',side_effect=[{'allItems':{'edges':[{'node':x}]}},{'item':dict(x,name='장갑 건조용 거치대')}]):
             data=self.client.post('/ownerclan/search',json={'keyword':'장갑'}).json()
-        self.assertFalse(data['items'])
-        self.assertEqual(data['plan']['excluded'],1)
+        self.assertFalse(data['items'][0]['eligible'])
+        self.assertEqual(data['plan']['related'],1)
     def test_local_shortlist(self):
         d=self.auto_search([item(i,4000+i*100) for i in range(30)],limit=5,local_ai=True)
         self.assertEqual(len(d['items']),5)
@@ -208,9 +209,9 @@ class OfflineTests(unittest.TestCase):
         self.assertEqual(d['plan']['calls'],15)
         self.assertFalse(any(x['eligible'] for x in d['pool']))
 
-    def test_no_related_in_local_pool(self):
+    def test_related_in_local_pool(self):
         d=self.auto_search([item(1),dict(item(2),name='장갑 전용 거치대')],limit=2,local_ai=True)
-        self.assertEqual([x['key'] for x in d['pool']],['W000001'])
+        self.assertEqual([x['key'] for x in d['pool']],['W000001','W000002'])
     def test_recheck_read_only(self):
         x=item(1)
         req=dict(key=x['key'],settings=SETTINGS,expected_cost=1,expected_sale=1,metadata={})
@@ -237,4 +238,29 @@ class OfflineTests(unittest.TestCase):
             with self.client.stream('GET','/ownerclan/'+f) as r:
                 self.assertEqual(r.status_code,200)
                 self.assertIn('wasm' if f.endswith('wasm') else 'javascript',r.headers['content-type'])
+    def test_ten_products_one_exact_match(self):
+        names=['포항 과메기 10미']+[f'과메기 야채세트 {i}호' for i in range(7)]+['과메기 소스','과메기 쌈채소']
+        products=[dict(item(i,8000+i*500),name=n) for i,n in enumerate(names)]
+        for ai in (False,True):
+            d=self.auto_search(products,keyword='과메기',limit=5,local_ai=ai,invalid=True)
+            self.assertEqual(d['scanned'],10)
+            self.assertEqual([r['key'] for r in d['items']],[r['key'] for r in products[:5]])
+            self.assertEqual(sum(x['eligible'] for x in d['items']),0)
+            if ai:self.assertEqual(len(d['pool']),10)
+
+    def test_rank_all_k(self):
+        products=[dict(item(i,4000+i*40),fixedPrice=100) for i in range(10)]
+        products[2]['shippingFee']=None
+        for k in range(1,11):
+            d=self.auto_search(products,limit=k)
+            self.assertEqual(len(set(x['key'] for x in d['items'])),k)
+            self.assertFalse(any(x['eligible'] for x in d['items']))
+        self.assertIsNone(d['items'][-1]['estimated_profit'])
+
+    def test_display_independent_of_registration_cap(self):
+        with patch.object(oc,'used_keys',return_value={f'W{i:06}' for i in range(100)}):
+            d=self.auto_search([item(i) for i in range(10)],limit=5)
+        self.assertEqual(d['remaining'],0)
+        self.assertEqual(len(d['items']),5)
+        self.assertFalse(any(x['eligible'] for x in d['items']))
 if __name__=='__main__':unittest.main()

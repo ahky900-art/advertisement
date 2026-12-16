@@ -206,9 +206,11 @@ class Search(BaseModel):
     margin:float=Field(default=10,ge=0,le=70)
     fee:float=Field(default=6,ge=0,le=20)
 
-class Publish(BaseModel):
+class Candidate(BaseModel):
     key:str=Field(min_length=1,max_length=100)
     settings:Search
+
+class Publish(Candidate):
     approved:bool=False
     expected_cost:int=Field(ge=0)
     expected_sale:int=Field(gt=0)
@@ -401,8 +403,7 @@ def make_router(commerce_token,commerce):
         if not compact(s.keyword): raise HTTPException(400,'검색어를 입력하세요')
         if s.minimum>s.maximum or s.margin+s.fee>=100: raise HTTPException(400,'가격 범위 오류')
         used=used_keys()
-        target=min(s.limit,max(0,100-len(used)))
-        if not target: return {'items':[],'scanned':0,'more':False,'reserved':len(used),'remaining':0}
+        target=s.limit
         t=token()
         deadline=time.monotonic()+45
         warnings=[]; raw_items={}; more=False; partial=False
@@ -486,24 +487,57 @@ def make_router(commerce_token,commerce):
             x,rec,reasons,ready=assess(raw,s)
             inspected[key]=dict(x or rec or raw,eligible=ready,reasons=reasons,excluded=False,checked=True)
             if ready: verified.append(inspected[key])
-        # Keep optional review slots separate from confirmed stock.
-        rows=sorted(verified,key=cheap)[:target]
-        fallback=[x for x in inspected.values() if not x['eligible'] and not x.get('excluded')
-                  and x['key'] not in used and x.get('estimated_profit',-1)>=0 and recommendation(x,s)]
-        rows += sorted(fallback,key=cheap)[:target-len(rows)]
-        rows.sort(key=cheap)
-        extra={}
-        if s.local_ai:
-            extra=dict(pool=sorted(verified+fallback,key=cheap)[:AUTO_SCAN],pick_limit=target,
-                       search_warning=' / '.join(dict.fromkeys(warnings)))
-        if any(not x['eligible'] for x in rows):
-            warnings.append(f'등록 조건 통과 {len(verified)}개 · 검토 전용 {len(rows)-len(verified)}개 (등록 불가)')
+        # Display all distinct products, independently of publish eligibility.
+        remaining=max(0,100-len(used))
+        for key,x in inspected.items():
+            issue=mismatch(x,s.keyword)
+            rec=recommendation(x,s)
+            x['blocked']=key in used or not rec
+            x['eligible']=bool(x['eligible'] and remaining and not x['blocked'] and not issue)
+            x['intent']=0 if not issue else (
+                1 if issue in ('세트·묶음 구성','추가 구성 포함 가능','상품명 뒷부분의 품목 확인 필요')
+                else 2)
+            x['related']=bool(issue)
+            x.pop('excluded',None)
+            reasons=x['reasons']
+            if not remaining: reasons.append('등록 한도 소진')
+            if key in used and '기등록/등록 시도' not in reasons: reasons.append('기등록/등록 시도')
+            if not rec and not reasons: reasons.append('판매 조건 확인 필요')
+            if x.get('cost') is None:
+                # Allow price comparison for related or unavailable products,
+                # without inventing free shipping, profit or stock.
+                x.update(cost=None,sale=None,estimated_profit=None,stock=None)
+                try:
+                    price=float(x['price'])
+                    shipping=float(x['shippingFee'])
+                    if price>0 and shipping>=0:
+                        cost=math.ceil(price+shipping)
+                        x.update(cost=cost,**quote(cost,float(x.get('fixedPrice') or 0),s.margin,s.fee))
+                except (ValueError,TypeError,KeyError,OverflowError):
+                    pass
+            if x.get('sale') is None: reasons.append('가격 정보 부족')
+            if x.get('estimated_profit') is not None and x['estimated_profit']<0 and not any('손실' in z for z in reasons):
+                reasons.append('예상 손실')
+            # No cutoffs. Match the item first, then prefer comparable,
+            # non-loss offers at the lowest landed cost.
+            x['rank']=[int(x['blocked']),x['intent'],int(x.get('sale') is None),
+                       int((x.get('estimated_profit') or 0)<0),x.get('cost') or 0,
+                       int(not x['eligible'])]
+        pool=sorted(inspected.values(),key=lambda x:(x['rank'],x['key']))
+        rows=pool[:target]
+        if len(rows)<target: warnings.append(f'중복 제거 후 상품 {len(rows)}개 · 요청 {target}개')
+        common_warning=' / '.join(dict.fromkeys(warnings))
+        review=sum(not x['eligible'] for x in rows)
+        if review: warnings.append(f'추천 {len(rows)}개 중 등록 가능 {len(rows)-review}개 · 검토용 {review}개')
         plan=dict(quota=budget,fetched=fetched,calls=calls,call_limit=CALL_LIMIT,
-                  excluded=sum(x.get('excluded',False) for x in inspected.values()),
-                  checked=checked_count,verified=len(verified),strategy='main_product_cost')
-        if len(rows)<s.limit:
-            warnings.append(f'요청 {s.limit}개 중 본품 후보 {len(rows)}개. 나머지는 상품 둘러보기에서 사유를 확인하세요.')
-        return {**extra,'plan':plan,'pricing':{'fee':s.fee,'margin':s.margin,'basis':'estimate_not_market_price'},'items':rows,'catalog':list(inspected.values()),'scanned':len(inspected),'more':more,'reserved':len(used),'remaining':max(0,100-len(used)),'warning':' / '.join(dict.fromkeys(warnings)),'requested':s.limit,'partial':partial,'image_hosts':sorted({urlparse(x['images'][0]).hostname for x in rows if x.get('images') and urlparse(x['images'][0]).hostname})}
+                  related=sum(x['related'] for x in pool),checked=checked_count,
+                  verified=sum(x['eligible'] for x in pool),strategy='rank_all_v15')
+        extra=dict(pool=pool,pick_limit=target,search_warning=common_warning) if s.local_ai else {}
+        return dict(**extra,plan=plan,pricing=dict(fee=s.fee,margin=s.margin,basis='estimate_not_market_price'),
+                    items=rows,catalog=list(inspected.values()),scanned=len(pool),more=more,
+                    reserved=len(used),remaining=remaining,warning=' / '.join(dict.fromkeys(warnings)),
+                    requested=target,partial=partial,
+                    image_hosts=sorted({urlparse(x['images'][0]).hostname for x in rows if x.get('images') and urlparse(x['images'][0]).hostname}))
     @r.post('/naver/status')
     def naver_status():
         data=naver('POST','/v1/products/search',json={'page':1,'size':1})
@@ -538,8 +572,10 @@ def make_router(commerce_token,commerce):
             rows=c.execute(f'SELECT key,state,result FROM {table} ORDER BY key').fetchall()
         return {'items':[{'key':k,'state':state,'result':json.loads(res) if res else None} for k,state,res in rows], 'remaining':100-len(rows)}
     @r.post('/recheck')
-    def recheck(p:Publish):
-        if p.key in used_keys(): raise HTTPException(409,'이미 등록 또는 시도한 상품입니다. 등록 기록을 확인하세요.')
+    def recheck(p:Candidate):
+        used=used_keys()
+        if len(used)>=100: raise HTTPException(409,'등록 한도 소진')
+        if p.key in used: raise HTTPException(409,'이미 등록 또는 시도한 상품입니다. 등록 기록을 확인하세요.')
         raw=gql('query { item(key: '+json.dumps(p.key)+') { '+FIELDS+' } }',token())['item']
         if not isinstance(raw,dict) or raw.get('key')!=p.key: raise HTTPException(502,'상품 정보 불일치')
         raw=normalize_images(raw)
@@ -550,7 +586,7 @@ def make_router(commerce_token,commerce):
         return dict(x,eligible=True,reasons=[])
 
     @r.post('/preview')
-    def preview(p:Publish):
+    def preview(p:Candidate):
         raw=gql('query { item(key: '+json.dumps(p.key)+') { key name content } }',token())['item']
         if not isinstance(raw,dict) or raw.get('key')!=p.key: raise HTTPException(502,'상품 상세 응답 불일치')
         detail=supplier_detail(raw.get('content'))
