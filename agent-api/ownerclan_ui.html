@@ -1216,7 +1216,7 @@
               필수 정보를 확인하세요.
             </p>
             <label class="check"
-              ><input id="approveAll" type="checkbox" />등록 가능한 추천 상품 전체 선택</label
+              ><input id="approveAll" type="checkbox" />추천 상품 전체 선택</label
             ><button id="publish" disabled>선정 상품 일괄 등록</button>
             <p id="feedback" role="alert"></p>
             <button id="reviewTemplate" class="secondary">공통 등록 정보 적용 / 설정</button>
@@ -1769,16 +1769,14 @@
             label.className = "check";
             const cb = node("input", "", label);
             cb.type = "checkbox";
-            cb.checked = x.eligible;
+            cb.checked = true;
             cb.onchange = () => { $("approveAll").checked = false; syncButtons(); };
             const log = node("pre", "", a);
             if (!x.eligible) {
-              cb.disabled = true;
               log.textContent =
-                "검토용 · 실제 등록 보류: " + x.reasons.join(" · ");
+                "선택 가능 · 등록 전 확인: " + x.reasons.join(" · ");
             }
             ta.oninput = () => {
-              cb.checked = false;
               $("approveAll").checked = false;
             };
             const r = { x, ta, cb, log };
@@ -1809,14 +1807,13 @@
         if (publishing) return;
         if (!selected.length) { $("feedback").textContent = "등록할 상품을 선택하세요."; return; }
         if (!writeReady) { await checkStore(); if (!writeReady) { $("feedback").textContent = $("ready").textContent; return; } }
-        const ready = [], blocked = [];
-        for (const r of selected) {
-          const reason = r.done || !r.x.eligible ? "등록 불가 또는 완료" : r.dirty ? "변경한 양식 적용 필요" : missing(r);
-          if (reason) { r.log.textContent = "보류: " + reason; blocked.push(r); continue; }
-          ready.push({r, metadata: JSON.parse(r.ta.value)});
-        }
-        if (!ready.length) { $("feedback").textContent = "등록 정보가 부족합니다. 상품별 보류 사유를 확인하고 스토어 설정에서 공통 정보를 적용하세요."; return; }
-        if (!confirm("아래 상품을 실제 판매 상태로 등록합니다. 사진 사용권, 판매 조건 및 상품별 필수 정보가 정확함을 확인했습니까?\n" + ready.map(({r}) => r.x.name + " · " + won(r.x.sale)).join("\n") + (blocked.length ? "\n정보 부족으로 제외: " + blocked.length + "개" : ""))) return;
+        const blocked = [];
+        const ready = selected.filter(r => !r.done).map(r => {
+          let metadata = {};
+          if (!r.dirty && !missing(r)) metadata = JSON.parse(r.ta.value);
+          return {r, metadata};
+        });
+        if (!ready.length) return;
         publishing = true;
         $("publish").disabled = true; $("search").disabled = true;
         $("dashboard").inert = true;
@@ -1825,9 +1822,27 @@
           // Separate requests avoid a long batch exceeding Render's request timeout.
           for (const [i, {r, metadata}] of ready.entries()) {
             $("feedback").textContent = `등록 중 ${i+1}/${ready.length} · 성공 ${success} · 실패 ${failed}`;
-            r.log.textContent = "네이버 등록 요청 중…";
+            r.log.textContent = "공급사 정보 및 스토어 정책 자동 확인 → 네이버 등록 중…";
             try {
-              const d = await api("publish", {key:r.x.key, settings, approved:true, expected_cost:r.x.cost, expected_sale:r.x.sale, metadata});
+              const payload = {key:r.x.key, settings, approved:true, expected_cost:r.x.cost, expected_sale:r.x.sale, metadata, ai_answers:{}};
+              let d;
+              for (let attempt=0; attempt<4; attempt++) {
+                try { d=await api("publish",payload); break; }
+                catch(e) {
+                  let task; try { task=JSON.parse(e.message); } catch { throw e; }
+                  if (!task.ai_stage || attempt===3) throw e;
+                  r.log.textContent="무료 로컬 AI 등록 정보 분석 중…";
+                  if (!active) { if(worker) stopAI("등록 AI 재시작"); await startModel(!navigator.gpu || !isSecureContext); }
+                  if (!active) throw Error("무료 AI 모델 초기화 실패");
+                  const result=await requestAI({chat:true,q:task.prompt,context:[],units:0,spend:0},180000);
+                  const raw=String(result.reply||"");
+                  const first=raw.indexOf("{"), last=raw.lastIndexOf("}");
+                  if(first<0 || last<first) throw Error("AI가 등록 정보 JSON을 반환하지 못했습니다");
+                  const parsed=JSON.parse(raw.slice(first,last+1));
+                  if (!(task.ai_stage in parsed)) throw Error("AI 응답 필드 누락");
+                  payload.ai_answers[task.ai_stage]=parsed[task.ai_stage];
+                }
+              }
               r.log.textContent = "등록 완료 · " + JSON.stringify(d);
               r.cb.checked = false; r.cb.disabled = true; r.done = true;
               r.single.disabled = true; r.refresh.disabled = true; r.msg.textContent = "등록 완료";
@@ -1907,7 +1922,7 @@
             rows.forEach((r) => {
               r.ta.value = $("template").value;
               r.dirty = false;
-              r.cb.checked = !r.cb.disabled;
+              // Preserve the user selection.
             });
           $("approveAll").checked = false;
         } catch (e) {
@@ -2110,7 +2125,7 @@
           .join(" · ");
       }
       function resetApproval(r) {
-        r.cb.checked = false;
+        // Selection is independent of metadata approval.
         $("approveAll").checked = false;
       }
       function controls(r, a, preview, info, origin, im) {
@@ -2321,6 +2336,7 @@
             $("dashboard").inert = false;
             refresh.disabled = false;
             single.disabled = false;
+            cb.disabled = !!r.done;
             if (current === rows) {
               catalog = catalog.map((y) => (y.key === x.key ? x : y));
               $("eligibleCount").textContent = catalog.filter(
@@ -2334,23 +2350,12 @@
         };
         single.onclick = async () => {
           if (r.done) return;
-          if (!x.eligible) {
-            await refresh.onclick();
-            return;
-          }
           if (!writeReady) {
             await checkStore();
             if (!writeReady) {
               msg.textContent = $("ready").textContent;
               return;
             }
-          }
-          if (r.dirty || missing(r)) {
-            msg.textContent = r.dirty
-              ? "바뀐 양식을 적용하세요."
-              : "필수 입력 · " + missing(r);
-            form.open = true;
-            return;
           }
           if (!cb.checked && !$("approveAll").checked) {
             msg.textContent =
@@ -2369,9 +2374,7 @@
         for (const r of rows)
           r.single.textContent = r.done
             ? "등록 완료"
-            : !r.x.eligible
-              ? "등록 준비 · 상세 재조회"
-              : "이 상품 스마트스토어 등록";
+            : "이 상품 스마트스토어 등록";
       }
       const net = (x) =>
         Number.isFinite(x.estimated_profit)

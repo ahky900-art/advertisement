@@ -216,6 +216,7 @@ class Publish(Candidate):
     expected_sale:int=Field(gt=0)
     # Operator supplies verified category, shipping/returns, disclosure and certification per SKU.
     metadata:dict
+    ai_answers:dict=Field(default_factory=dict)
 
 
 class BatchPublish(BaseModel):
@@ -595,6 +596,83 @@ def make_router(commerce_token,commerce):
         if not isinstance(raw,dict) or raw.get('key')!=p.key: raise HTTPException(502,'상품 상세 응답 불일치')
         detail=supplier_detail(raw.get('content'))
         return {'images':detail['images'],'omitted':detail['omitted'],'has_detail':bool(detail['html'].strip())}
+    def automatic_metadata(x, answers=None):
+        answers=answers or {}
+        def ask(stage, prompt):
+            raise HTTPException(409, {"ai_stage":stage,"prompt":prompt})
+        # Use live store policies, not invented seller contact/return details.
+        listing=naver('POST','/v1/products/search',json={'page':1,'size':50})
+        refs=[]
+        for row in listing.get('contents',[]):
+            no=row.get('originProductNo')
+            if no: refs.append(no)
+        if not refs: raise HTTPException(400,'기존 스토어 상품이 없어 배송·반품 정책을 자동 확인할 수 없습니다')
+        cats=naver('GET','/v1/categories',params={})
+        leaf=re.split(r'[>/›]',(x.get('category') or {}).get('fullName') or '')[-1].strip()
+        matches=[c for c in cats if c.get('last') and leaf and compact(re.split(r'[>/›]',c.get('wholeCategoryName',''))[-1])==compact(leaf)]
+        if len(matches)!=1:
+            terms=set(words(x.get('name','')+' '+leaf))
+            candidates=sorted((c for c in cats if c.get('last')),key=lambda c: -len(terms & set(words(c.get('wholeCategoryName','')))))[:40]
+            choices={str(c['id']):c.get('wholeCategoryName','') for c in candidates}
+            category=str(answers.get('category',''))
+            if category not in choices:
+                ask('category','상품에 가장 적합한 카테고리 ID 하나를 선택. JSON {"category":"ID"}만 반환. 상품: '+x['name']+' / '+leaf+' 후보: '+json.dumps(choices,ensure_ascii=False))
+        else: category=str(matches[0]['id'])
+        policy=None; example=None; origin=None
+        country=compact(str(x.get('origin') or ''))
+        for no in refs[:15]:
+            o=naver('GET','/v2/products/origin-products/'+str(no)).get('originProduct') or {}
+            a=o.get('detailAttribute') or {}; d=o.get('deliveryInfo') or {}
+            if policy is None and d.get('claimDeliveryInfo') and a.get('afterServiceInfo',{}).get('afterServiceTelephoneNumber'):
+                policy=(d,a['afterServiceInfo'])
+            n=a.get('productInfoProvidedNotice') or {}
+            for v in n.values():
+                if isinstance(v,dict) and country and any(compact(str(v.get(k) or ''))==country for k in ('producer','countryOfOrigin','origin','manufacturingCountry')) and a.get('originAreaInfo',{}).get('originAreaCode'):
+                    origin=a['originAreaInfo']
+            if str(o.get('leafCategoryId'))==category and n.get('productInfoProvidedNoticeType'):
+                example=n
+            if policy and example and origin: break
+        if not policy or not example or not origin:
+            raise HTTPException(400,'자동 확인 실패: '+', '.join(k for k,v in [('배송/AS',policy),('동일 카테고리 고시 양식',example),('동일 원산지 코드',origin)] if not v))
+        # Do not copy another SKU's disclosures. Only extract explicitly labelled source values.
+        source=html.unescape(re.sub(r'<[^>]+>','\n',str(x.get('content') or '')))
+        aliases={'itemName':'품명','modelName':'모델명','material':'재질','component':'구성품','size':'크기','releaseDateText':'출시연월','manufacturer':'제조자','producer':'제조국','warrantyPolicy':'품질 보증 기준','afterServiceDirector':'A/S 담당자 및 연락처'}
+        known={'itemName':x.get('name'),'modelName':x.get('model'),'manufacturer':x.get('production'),'producer':x.get('origin')}
+        notice={'productInfoProvidedNoticeType':example['productInfoProvidedNoticeType']}
+        missing=[]
+        for key,fields in example.items():
+            if not isinstance(fields,dict): continue
+            values={}
+            for field,old in fields.items():
+                value=known.get(field)
+                label=aliases.get(field)
+                if not value and label:
+                    match=re.search(re.escape(label)+r'\s*[:：]\s*([^\n]+)',source)
+                    if match: value=match.group(1).strip()
+                if value and isinstance(old,str): values[field]=str(value)
+                elif field in ('returnCostReason','noRefundReason','qualityAssuranceStandard','compensationProcedure','troubleShootingContents') and old=='0': values[field]='0'
+                else: missing.append(field)
+            notice[key]=values
+        if missing:
+            supplied=answers.get('notice',{})
+            if not isinstance(supplied,dict): supplied={}
+            unresolved=[]
+            for key,fields in example.items():
+                if not isinstance(fields,dict): continue
+                for field in fields:
+                    if field in notice[key]: continue
+                    value=supplied.get(field)
+                    # Require literal supplier evidence; never invent legal facts.
+                    if isinstance(value,str) and value.strip() and len(value)<=500 and value.strip() in source:
+                        notice[key][field]=value.strip()
+                    else: unresolved.append(field)
+            if unresolved:
+                ask('notice','공급사 원문에서 각 필드의 실제 값을 그대로 추출. 없는 값은 생략. 추측 금지. JSON {"notice":{"필드명":"원문 값"}}만 반환. 필드: '+json.dumps(unresolved)+' 원문: '+source[:10000])
+        d,after=policy
+        delivery={k:v for k,v in d.items() if k in ('deliveryAttributeType','deliveryType','deliveryCompany','claimDeliveryInfo')}
+        delivery['deliveryFee']={'deliveryFeeType':'FREE'}
+        return {'leafCategoryId':category,'deliveryInfo':delivery,'detailAttribute':{'afterServiceInfo':after,'minorPurchasable':not x['adultOnly'],'originAreaInfo':{'originAreaCode':origin['originAreaCode']},'productInfoProvidedNotice':notice},'smartstoreChannelProduct':{'naverShoppingRegistration':True}}
+
     @r.post('/publish')
     def publish(p:Publish):
         if not p.approved or os.getenv('OWNERCLAN_ENABLE_WRITES')!='1': raise HTTPException(403,'실제 등록 비활성화 또는 승인 필요')
@@ -612,7 +690,7 @@ def make_router(commerce_token,commerce):
         if x and mismatch(x,p.settings.keyword): raise HTTPException(409,'상품명·구성이 검색 조건과 다릅니다. 다시 검색하세요.')
         if not x or x['cost']!=p.expected_cost or x['sale']!=p.expected_sale: raise HTTPException(409,'상품 상태/가격 변경: 다시 검색 및 승인')
         if x.get('fixedPrice') and float(x['fixedPrice'])!=x['sale']: raise HTTPException(400,'소비자 준수 가격이 계산 판매가와 다릅니다. 가격 정책 확인 필요')
-        m=p.metadata
+        m=p.metadata or automatic_metadata(x,p.ai_answers)
         if not all(k in m for k in ('leafCategoryId','deliveryInfo','detailAttribute','smartstoreChannelProduct')) or not x.get('content'): raise HTTPException(400,'검증된 필수 상품 정보 및 원본 상세 설명 필요')
         a=m['detailAttribute']; delivery=m['deliveryInfo']
         if not isinstance(m['smartstoreChannelProduct'],dict): raise HTTPException(400,'스마트스토어 채널 정보 오류')
