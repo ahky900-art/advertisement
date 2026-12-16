@@ -195,7 +195,19 @@ def make_router(commerce_token,commerce):
     def naver(method,path,**kwargs):
         try:
             t=commerce_token()
-        except Exception: raise HTTPException(503,'네이버 인증 실패: 기존 커머스 환경변수 및 IP 허용 확인')
+        except Exception as e:
+            detail = type(e).__name__
+            if isinstance(e, requests.HTTPError) and e.response is not None:
+                resp = e.response
+                detail = f"HTTP {resp.status_code}"
+                try:
+                    code = str(resp.json().get("code", ""))
+                    if re.fullmatch(r"[A-Z0-9_.-]{1,80}", code):
+                        detail += f" {code}"
+                except Exception:
+                    pass
+            print(f"[NAVER AUTH ERROR] {detail}", flush=True)
+            raise HTTPException(503, f"Naver authentication failed: {detail}")
         try:
             resp=requests.request(method,commerce+path,headers={'Authorization':'Bearer '+t},timeout=(5,35),**kwargs)
             if not resp.ok:
