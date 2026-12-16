@@ -3,8 +3,9 @@ import threading
 import os, json, math, sqlite3, secrets, html, time, io, base64, re
 from contextlib import contextmanager
 from PIL import Image, ImageOps, ImageDraw, ImageFont
-import bleach
 from urllib.parse import urlparse
+from html.parser import HTMLParser
+import ipaddress
 from pathlib import Path
 import requests
 from fastapi import APIRouter, Depends, HTTPException
@@ -81,13 +82,25 @@ def normalize_images(x):
     x['images']=result
     return x
 
+def quote(cost,fixed,margin,fee):
+    # No market-price feed: use a modest cost-based estimate or supplier's fixed price.
+    sale=math.ceil(cost/(1-(margin+fee)/100)/10)*10 if not fixed else int(fixed)
+    if sale<=0 or (fixed and sale!=fixed): raise ValueError('invalid fixed price')
+    profit=math.floor(sale*(1-fee/100)-cost)
+    return dict(sale=sale,estimated_profit=profit,price_basis='supplier_fixed' if fixed else 'cost_estimate')
+
+def rank_key(x):
+    # Prefer confirmed saleable stock, then estimated profitability; comparable demand is unknown.
+    return (not x.get('eligible',False),x.get('estimated_profit',0)<0,
+            -x.get('estimated_profit',0),x.get('cost',float('inf')),x['key'])
+
 def eligible(x,lo,hi,margin,fee):
     try:
         x=normalize_images(x); opts=x['options']; p=float(x['price']); shipping=float(x['shippingFee']); fixed=float(x.get('fixedPrice') or 0)
         if not (str(x['status']).strip().lower()=='available' and x['openmarketSellable'] is True and x['adultOnly'] is False and x['returnable'] is True and len(opts)==1 and not opts[0].get('optionAttributes') and int(opts[0]['quantity'])>=1 and float(opts[0]['price'])==p and lo<=p<=hi and p>0 and shipping>=0 and margin+fee<100 and x.get('images')): return None
-        cost=math.ceil(p+shipping); sale=math.ceil(max(cost/(1-(margin+fee)/100),fixed)/10)*10
-        if fixed>0 and sale!=fixed: return None
-        return dict(x,cost=cost,sale=sale,stock=min(int(opts[0]['quantity']),10))
+        cost=math.ceil(p+shipping); q=quote(cost,fixed,margin,fee)
+        if q['estimated_profit']<0: return None
+        return dict(x,cost=cost,stock=min(int(opts[0]['quantity']),10),**q)
     except (KeyError,TypeError,ValueError,OverflowError): return None
 
 def recommendation(x,s):
@@ -104,17 +117,73 @@ def recommendation(x,s):
             except (KeyError,TypeError,ValueError): pass
         if opts and len(quantities)==len(opts) and max(quantities)<=0: return None
         cost=math.ceil(p+shipping)
-        sale=math.ceil(max(cost/(1-(s.margin+s.fee)/100),float(x.get('fixedPrice') or 0))/10)*10
-        return dict(x,cost=cost,sale=sale,stock=None)
+        q=quote(cost,float(x.get('fixedPrice') or 0),s.margin,s.fee)
+        return dict(x,cost=cost,stock=None,**q)
     except (KeyError,TypeError,ValueError,OverflowError): return None
+
+# One search run. Authentication, previews and publication are separate actions.
+CALL_LIMIT = 15
+AUTO_SCAN = 30
+
+class PriceExplorer:
+    """Stratified exploration, then online allocation using a Beta(1,1) prior."""
+    def __init__(self, candidates, keyword):
+        from statistics import median
+        self.groups = {}
+        self.trace = []
+        prices = sorted(float(x['price']) for x in candidates)
+        if not prices:
+            return
+        low, high = prices[(len(prices)-1)//3], prices[(2*len(prices)-1)//3]
+        self.scale = max(1, median(max(0, x['estimated_profit']) for x in candidates))
+        tokens = keyword.casefold().split()
+        for x in candidates:
+            p = float(x['price'])
+            name = str(x.get('name') or '').casefold()
+            match = sum(t in name for t in tokens) / max(1,len(tokens))
+            # Cap outlier profit and penalize shipping-heavy and weak matches.
+            utility = (1 + min(2, max(0,x['estimated_profit'])/self.scale))
+            utility *= (.5 + .5*match) * p/x['cost']
+            band = 0 if p <= low else 1 if p <= high else 2
+            g = self.groups.setdefault(band,dict(pool=[],checked=0,passed=0))
+            g['pool'].append((utility,x))
+        for g in self.groups.values():
+            g['pool'].sort(key=lambda pair: pair[0],reverse=True)
+
+    def next_item(self):
+        available = [(i,g) for i,g in self.groups.items() if g['checked'] < len(g['pool'])]
+        if not available:
+            return None
+        def priority(pair):
+            _,g = pair
+            n = g['checked']
+            score = g['pool'][n][0] * (1+g['passed'])/(2+n)
+            return (n==0,score)
+        self.current,g = max(available,key=priority)
+        return g['pool'][g['checked']][1]
+
+    def observe(self, ready):
+        g = self.groups[self.current]
+        g['checked'] += 1
+        g['passed'] += int(ready)
+        self.trace.append(self.current)
+
+    def summary(self):
+        result=[]
+        for i,g in sorted(self.groups.items()):
+            prices=[float(x['price']) for _,x in g['pool']]
+            result.append(dict(id=i,low=min(prices),high=max(prices),
+                               candidates=len(prices),checked=g['checked'],passed=g['passed']))
+        return result
+
 
 class Search(BaseModel):
     keyword:str=Field(min_length=1,max_length=100)
-    minimum:int=Field(ge=0)
-    maximum:int=Field(gt=0,le=10000000)
+    minimum:int=Field(default=0,ge=0)
+    maximum:int=Field(default=10000000,gt=0,le=10000000)
     limit:int=Field(default=5,ge=1,le=10)
     scan_limit:int=Field(default=30,ge=5,le=50)
-    margin:float=Field(default=20,ge=1,le=70)
+    margin:float=Field(default=10,ge=0,le=70)
     fee:float=Field(default=6,ge=0,le=20)
 
 class Publish(BaseModel):
@@ -187,8 +256,74 @@ def banner(image,sale):
     draw.rectangle((0,850,1000,1000),fill='#183754'); draw.text((48,886),f'KRW {sale:,}',font=ImageFont.load_default(size=60),fill='white')
     return canvas
 
-def clean_detail(content):
-    return bleach.clean(content,tags=['p','br','div','span','img','table','tbody','tr','td','th','strong','b','ul','ol','li','h2','h3','center'],attributes={'img':['src','alt','width','height'],'td':['colspan','rowspan']},protocols=['https'],strip=True)
+def detail_image_url(value):
+    """Use remote HTTPS image sources only; never fetch detail URLs server-side."""
+    if not isinstance(value,str): return None
+    value=value.strip()
+    if chr(92) in value or any(ord(c)<32 for c in value): return None
+    if value.startswith('//'): value='https:'+value
+    elif value.lower().startswith('http://'): value='https://'+value[7:]
+    try:
+        u=urlparse(value)
+        if u.scheme!='https' or not u.hostname or u.username or u.password or u.port not in (None,443): return None
+        host=u.hostname.lower().rstrip('.')
+        if '.' not in host or host.endswith(('.local','.localhost','.internal','.lan','.home')): return None
+        try:
+            ip=ipaddress.ip_address(host)
+            if not ip.is_global: return None
+        except ValueError:
+            if not re.fullmatch(r'[a-z0-9.-]+',host) or not re.match(r'[a-z]',host.rsplit('.',1)[-1]): return None
+        return value
+    except ValueError: return None
+
+class SupplierDetail(HTMLParser):
+    """Preserve supplier text/images in original order without active HTML."""
+    tags={'p','br','div','span','img','table','tbody','thead','tfoot','tr','td','th','strong','b','em','i','ul','ol','li','h1','h2','h3','h4','center','figure','figcaption','hr'}
+    void={'br','img','hr'}
+    blocked={'script','style','iframe','object','embed','noscript','template','svg','math'}
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.parts=[]; self.images=[]; self.omitted=0; self.suppressed=[]
+    def handle_starttag(self,tag,attrs):
+        if self.suppressed:
+            if tag in self.blocked and tag!='embed': self.suppressed.append(tag)
+            return
+        if tag in self.blocked:
+            if tag!='embed': self.suppressed.append(tag)
+            return
+        if tag not in self.tags: return
+        d=dict(attrs)
+        if tag=='img':
+            src=next((u for k in ('data-src','data-original','data-lazy-src','src') if (u:=detail_image_url(d.get(k)))),None)
+            if not src:
+                self.omitted+=1; return
+            self.images.append(src)
+            a=' src="'+html.escape(src,quote=True)+'"'
+            if d.get('alt'): a+=' alt="'+html.escape(d['alt'],quote=True)+'"'
+            self.parts.append('<img'+a+'>')
+            return
+        a=''
+        for k in ('colspan','rowspan') if tag in ('td','th') else ():
+            if re.fullmatch(r'[1-9][0-9]?',d.get(k) or ''): a+=' '+k+'="'+d[k]+'"'
+        self.parts.append('<'+tag+a+'>')
+    def handle_startendtag(self,tag,attrs):
+        self.handle_starttag(tag,attrs)
+        if tag not in self.void: self.handle_endtag(tag)
+    def handle_endtag(self,tag):
+        if self.suppressed:
+            if tag==self.suppressed[-1]: self.suppressed.pop()
+            return
+        if tag in self.tags and tag not in self.void: self.parts.append('</'+tag+'>')
+    def handle_data(self,data):
+        if not self.suppressed: self.parts.append(html.escape(data))
+
+def supplier_detail(content):
+    if not isinstance(content,str): content=''
+    if not re.search(r'<[a-zA-Z]',content) and re.search(r'&lt;[a-zA-Z]',content): content=html.unescape(content)
+    parser=SupplierDetail(); parser.feed(content); parser.close()
+    return {'html':''.join(parser.parts),'images':parser.images,'omitted':parser.omitted}
+
+def clean_detail(content): return supplier_detail(content)['html']
 
 def make_router(commerce_token,commerce):
     r=APIRouter(prefix='/ownerclan',dependencies=[Depends(require_admin)])
@@ -196,18 +331,15 @@ def make_router(commerce_token,commerce):
         try:
             t=commerce_token()
         except Exception as e:
-            detail = type(e).__name__
-            if isinstance(e, requests.HTTPError) and e.response is not None:
-                resp = e.response
-                detail = f"HTTP {resp.status_code}"
+            detail=type(e).__name__
+            if isinstance(e,requests.HTTPError) and e.response is not None:
+                detail=f"HTTP {e.response.status_code}"
                 try:
-                    code = str(resp.json().get("code", ""))
-                    if re.fullmatch(r"[A-Z0-9_.-]{1,80}", code):
-                        detail += f" {code}"
-                except Exception:
-                    pass
-            print(f"[NAVER AUTH ERROR] {detail}", flush=True)
-            raise HTTPException(503, f"Naver authentication failed: {detail}")
+                    code=str(e.response.json().get("code",""))
+                    if re.fullmatch(r"[A-Z0-9_.-]{1,80}",code): detail+=" "+code
+                except Exception: pass
+            print(f"[NAVER AUTH ERROR] {detail}",flush=True)
+            raise HTTPException(503,f"Naver authentication failed: {detail}")
         try:
             resp=requests.request(method,commerce+path,headers={'Authorization':'Bearer '+t},timeout=(5,35),**kwargs)
             if not resp.ok:
@@ -219,6 +351,10 @@ def make_router(commerce_token,commerce):
         except requests.RequestException: raise HTTPException(502,'네이버 API 연결 실패')
     @r.post('/search')
     def search(s:Search):
+        supplied = s.model_fields_set if hasattr(s,'model_fields_set') else s.__fields_set__
+        auto = not {'minimum','maximum'}.intersection(supplied)
+        budget = min(AUTO_SCAN,s.scan_limit) if auto else s.scan_limit
+        if not s.keyword.strip(): raise HTTPException(400,'검색어를 입력하세요')
         if s.minimum>s.maximum or s.margin+s.fee>=100: raise HTTPException(400,'가격 범위 오류')
         used=used_keys()
         target=min(s.limit,max(0,100-len(used)))
@@ -226,38 +362,46 @@ def make_router(commerce_token,commerce):
         t=token()
         deadline=time.monotonic()+45
         warnings=[]; raw_items={}; more=False; partial=False
-        basic_fields='key name price shippingFee status images(size: large)'
+        basic_fields='key name price fixedPrice shippingFee status images(size: large)'
         detail_fields='key name price fixedPrice shippingFee status adultOnly returnable openmarketSellable images(size: large) options { price quantity optionAttributes { name value } } category { fullName } production origin'
+        calls = 0
         def read(q):
+            nonlocal calls
+            if calls >= CALL_LIMIT: raise HTTPException(429,'이번 검색의 호출 한도에 도달했습니다.')
             remaining=deadline-time.monotonic()
             if remaining<2: raise HTTPException(504,'검색 처리 시간 한도 도달')
+            calls += 1
             return gql(q,t,read_timeout=min(12,max(1,int(remaining)-1)))
         def listing(n,cursor=None):
             args=f'first: {n}, status: available, minPrice: {s.minimum}, maxPrice: {s.maximum}, search: {json.dumps(s.keyword,ensure_ascii=False)}'
             if cursor: args+=', after: '+json.dumps(cursor)
             return read('query { allItems('+args+') { pageInfo { hasNextPage endCursor } edges { node { '+basic_fields+' } } } }')['allItems']
-        page_size=s.scan_limit; cursor=None; pages=0
-        while len(raw_items)<s.scan_limit and pages<10:
+        cursor=None
+        fetched=0
+        page_size=budget
+        # Reserve calls for detail verification. Duplicate rows consume quota too.
+        while fetched < budget and calls < min(5,CALL_LIMIT-target):
+            n=min(page_size,budget-fetched)
             try:
-                d=listing(min(page_size,s.scan_limit-len(raw_items)),cursor)
+                d=listing(n,cursor)
             except HTTPException as e:
                 if e.status_code==504 and not raw_items and page_size>5 and deadline-time.monotonic()>3:
                     page_size=10 if page_size>10 else 5
                     continue
                 if not raw_items: raise
                 warnings.append(str(e.detail));partial=True;break
-            pages+=1
-            for edge in d.get('edges',[])[:s.scan_limit-len(raw_items)]:
+            edges=(d.get('edges') or [])[:n]
+            fetched+=len(edges)
+            for edge in edges:
                 raw=normalize_images(edge['node'])
                 if raw.get('key'): raw_items[raw['key']]=raw
-            info=d.get('pageInfo') or {};more=bool(info.get('hasNextPage'))
+            info=d.get('pageInfo') or {}
+            more=bool(info.get('hasNextPage'))
+            if not more or fetched>=budget: break
             next_cursor=info.get('endCursor')
-            if not more or len(raw_items)>=s.scan_limit: break
-            if not next_cursor or next_cursor==cursor or not d.get('edges'):
-                partial=True;warnings.append('추가 조회 커서 없음');break
+            if not next_cursor or next_cursor==cursor or not edges:
+                partial=True;warnings.append('추가 상품을 불러오지 못했습니다.');break
             cursor=next_cursor
-        if pages>=10 and more and len(raw_items)<s.scan_limit:
-            partial=True;warnings.append('추가 조회 횟수 제한')
         # Basic list results are review-only until the detailed item query succeeds.
         inspected={}
         for key,raw in raw_items.items():
@@ -266,10 +410,18 @@ def make_router(commerce_token,commerce):
             if key in used: reasons.append('기등록/등록 시도')
             if not rec: reasons.append('가격·판매 조건 불일치')
             inspected[key]=dict(rec or raw,eligible=False,reasons=reasons)
-        ranked=sorted((x for x in inspected.values() if x.get('key') not in used and recommendation(x,s)),key=lambda x:(x['cost'],x['key']))
+        ranked=sorted((x for x in inspected.values() if x.get('key') not in used and recommendation(x,s)),key=rank_key)
+        explorer=PriceExplorer(ranked,s.keyword) if auto else None
+        queue=iter(ranked)
         verified=0
-        for entry in ranked[:min(len(ranked),target+2)]:
-            if verified>=target: break
+        # Explore first, then compare at least one additional choice when possible.
+        while verified<target or (auto and len(explorer.trace)<max(target+2,len(explorer.groups)+1)):
+            entry=explorer.next_item() if auto else next(queue,None)
+            if entry is None: break
+            if calls>=CALL_LIMIT:
+                if verified<target:
+                    partial=True;warnings.append('검색 호출 한도 도달')
+                break
             key=entry['key']
             try:
                 raw=read('query { item(key: '+json.dumps(key)+') { '+detail_fields+' } }')['item']
@@ -288,13 +440,19 @@ def make_router(commerce_token,commerce):
                 if len(opts)!=1 or (opts and opts[0].get('optionAttributes')): reasons.append('옵션 상품')
                 if not opts or any(not str(o.get('quantity','')).isdigit() or int(o['quantity'])<1 for o in opts): reasons.append('재고 원본: '+str([o.get('quantity') for o in opts]))
                 if not raw.get('images'): reasons.append('사진 없음')
+                if rec and rec['estimated_profit']<0: reasons.append('공급사 지정가 기준 예상 손실')
                 if not reasons: reasons.append('가격·배송비·판매가 정책 또는 데이터 검증 실패')
             ready=bool(x and rec)
             inspected[key]=dict(x or rec or raw,eligible=ready,reasons=reasons)
             verified+=int(ready)
+            if auto: explorer.observe(ready)
         found=[x for x in inspected.values() if x['key'] not in used and recommendation(x,s)]
-        rows=sorted(found,key=lambda x:(not x['eligible'],x['cost'],x['key']))[:target]
-        return {'items':rows,'catalog':list(inspected.values()),'scanned':len(inspected),'more':more,'reserved':len(used),'remaining':max(0,100-len(used)),'warning':' / '.join(dict.fromkeys(warnings)),'requested':s.limit,'partial':partial,'image_hosts':sorted({urlparse(x['images'][0]).hostname for x in rows if x.get('images') and urlparse(x['images'][0]).hostname})}
+        plan=dict(auto=auto,quota=budget,fetched=fetched,calls=calls,call_limit=CALL_LIMIT,
+                  bands=explorer.summary() if auto else [],trace=explorer.trace if auto else [])
+        rows=sorted(found,key=rank_key)[:target]
+        if len(rows)<target: warnings.append(f'요청 {target}개 중 실제 확인 가능한 후보 {len(rows)}개: 검색 결과/재고/호출 제한 때문')
+        if any(not x['eligible'] for x in rows): warnings.append('미검증/조건 미충족 후보는 검토용이며 실제 등록 불가')
+        return {'plan':plan,'pricing':{'fee':s.fee,'margin':s.margin,'basis':'estimate_not_market_price'},'items':rows,'catalog':list(inspected.values()),'scanned':len(inspected),'more':more,'reserved':len(used),'remaining':max(0,100-len(used)),'warning':' / '.join(dict.fromkeys(warnings)),'requested':s.limit,'partial':partial,'image_hosts':sorted({urlparse(x['images'][0]).hostname for x in rows if x.get('images') and urlparse(x['images'][0]).hostname})}
     @r.post('/naver/status')
     def naver_status():
         data=naver('POST','/v1/products/search',json={'page':1,'size':1})
@@ -330,9 +488,10 @@ def make_router(commerce_token,commerce):
         return {'items':[{'key':k,'state':state,'result':json.loads(res) if res else None} for k,state,res in rows], 'remaining':100-len(rows)}
     @r.post('/preview')
     def preview(p:Publish):
-        x=eligible(gql('query { item(key: '+json.dumps(p.key)+') { '+FIELDS+' } }',token())['item'],p.settings.minimum,p.settings.maximum,p.settings.margin,p.settings.fee)
-        if not x or x['cost']!=p.expected_cost or x['sale']!=p.expected_sale: raise HTTPException(409,'가격 또는 재고 변경: 재검색 필요')
-        return {'image':'data:image/jpeg;base64,'+base64.b64encode(jpeg(banner(photo(x['images'][0]),x['sale']))).decode()}
+        raw=gql('query { item(key: '+json.dumps(p.key)+') { key name content } }',token())['item']
+        if not isinstance(raw,dict) or raw.get('key')!=p.key: raise HTTPException(502,'상품 상세 응답 불일치')
+        detail=supplier_detail(raw.get('content'))
+        return {'images':detail['images'],'omitted':detail['omitted'],'has_detail':bool(detail['html'].strip())}
     @r.post('/publish')
     def publish(p:Publish):
         if not p.approved or os.getenv('OWNERCLAN_ENABLE_WRITES')!='1': raise HTTPException(403,'실제 등록 비활성화 또는 승인 필요')
@@ -357,7 +516,10 @@ def make_router(commerce_token,commerce):
         if set(cat.get('exceptionalCategories') or []) & {'ADULT','CHILD_CERTIFICATION','KC_CERTIFICATION','CHEMICAL_CERTIFICATION','SAFE_CRITERION','ALCOHOL','TRADITIONAL_ALCOHOL'}: raise HTTPException(400,'초기 버전은 특별 인증/규제 카테고리를 제외합니다')
         # Prevent unsupported option payloads from being copied into a single-SKU listing.
         if a.get('optionInfo'): raise HTTPException(400,'단일 상품만 지원: 옵션 정보 제거 필요')
-        original=photo(x['images'][0]); ad=banner(original,x['sale'])
+        detail=supplier_detail(x['content'])
+        if not detail['html'].strip() or detail['omitted']:
+            raise HTTPException(400,'공급사 상세 설명 또는 이미지 주소 확인 필요: 누락된 이미지가 있는 상품은 등록하지 않습니다.')
+        original=photo(x['images'][0])
         # Reserve before external writes, retain ambiguous attempts for manual reconciliation.
         reserve(p.key)
         def upload(filename,picture):
@@ -365,9 +527,9 @@ def make_router(commerce_token,commerce):
             urls=[im['url'] for im in d.get('images',[])]
             if len(urls)!=1 or not urls[0].startswith('https://'): raise HTTPException(502,'네이버 이미지 업로드 응답 오류: 등록 기록 확인 필요')
             return urls[0]
-        image=upload('product.jpg',original); promo=upload('promotion.jpg',ad)
+        image=upload('product.jpg',original)
         a=dict(a); a['sellerCodeInfo']={'sellerManagementCode':'OC_'+p.key}
-        content='<div><h2>'+html.escape(x['name'])+'</h2><p>상품 정보와 구성은 아래 상세 설명을 확인해 주세요.</p><img src="'+html.escape(promo,quote=True)+'" alt="상품 홍보 이미지"></div>'+clean_detail(x['content'])
+        content=detail['html']
         payload={'originProduct':{'statusType':'SALE','saleType':'NEW','leafCategoryId':category,'name':x['name'],'detailContent':content,'images':{'representativeImage':{'url':image}},'salePrice':x['sale'],'stockQuantity':x['stock'],'deliveryInfo':delivery,'detailAttribute':a},'smartstoreChannelProduct':dict(m['smartstoreChannelProduct'],channelProductDisplayStatusType='ON')}
         result=naver('POST','/v2/products',json=payload)
         complete(p.key,result); return result

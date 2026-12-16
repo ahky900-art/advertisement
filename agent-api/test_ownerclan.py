@@ -22,14 +22,14 @@ class OfflineTests(unittest.TestCase):
     def test_search_ranks_all_30(self):
         items=[item(i,5000-i*100) for i in range(30)]
         page={'allItems':{'edges':[{'node':x} for x in items],'pageInfo':{'hasNextPage':True,'endCursor':'next'}}}
-        with patch.object(oc,'gql',side_effect=[page]+[{'item':x} for x in items[-1:-4:-1]]) as g:
+        with patch.object(oc,'gql',side_effect=[page]+[{'item':x} for x in items[:3]]) as g:
             res=self.client.post('/ownerclan/search',json=SETTINGS)
         self.assertEqual(res.status_code,200,res.text);d=res.json()
         self.assertEqual(d['scanned'],30);self.assertEqual(g.call_count,4)
         self.assertIn('status: available',g.call_args_list[0].args[0])
         self.assertNotIn('options',g.call_args_list[0].args[0])
         self.assertEqual(len(d['catalog']),30)
-        self.assertEqual([x['key'] for x in d['items']],['W000029','W000028','W000027'])
+        self.assertEqual([x['key'] for x in d['items']],['W000000','W000001','W000002'])
         self.assertEqual(sum(x['eligible'] for x in d['catalog']),3)
     def test_excluded_visible(self):
         x=item(1); x['options'][0]['quantity']=0
@@ -65,19 +65,34 @@ class OfflineTests(unittest.TestCase):
         with self.assertRaises(oc.HTTPException):oc.reserve('W2')
     def test_banner(self):
         image=oc.banner(Image.new('RGB',(200,100),'red'),9900);self.assertEqual(image.size,(1000,1000));self.assertTrue(oc.jpeg(image).startswith(b'\xff\xd8'))
+    def test_supplier_details(self):
+        content='<div>원본 설명<img src="http://supplier.example/a.jpg"><img src="data:image/png;base64,eA==" data-src="//supplier.example/b.jpg" onerror="alert(1)"><script>alert(2)</script><img src="http://127.0.0.1/x"></div>'
+        d=oc.supplier_detail(content)
+        self.assertEqual(d['images'],['https://supplier.example/a.jpg','https://supplier.example/b.jpg'])
+        self.assertEqual(d['omitted'],1)
+        self.assertNotIn('alert',d['html'])
+        self.assertIn('원본 설명',d['html'])
+    def test_preview_uses_detail_not_thumbnail(self):
+        x=item(1); x['content']='<img src="https://supplier.example/detail.jpg">'
+        req=dict(key=x['key'],settings=SETTINGS,expected_cost=4000,expected_sale=5000,metadata={})
+        with patch.object(oc,'gql',return_value={'item':x}),patch.object(oc,'photo') as photo:
+            response=self.client.post('/ownerclan/preview',json=req)
+        self.assertEqual(response.status_code,200,response.text)
+        self.assertEqual(response.json()['images'],['https://supplier.example/detail.jpg'])
+        photo.assert_not_called()
     def test_publish_payload(self):
-        x=item(1); y=oc.eligible(x,1000,50000,20,6)
+        x=item(1); x['content']='<p>원본 설명</p><img src="https://supplier.example/detail.jpg">'; y=oc.eligible(x,1000,50000,20,6)
         metadata={'leafCategoryId':'12345678','deliveryInfo':{'deliveryFee':{'deliveryFeeType':'FREE'}},'detailAttribute':{'productInfoProvidedNotice':{'productInfoProvidedNoticeType':'ETC'},'originAreaInfo':{'originAreaCode':'00'},'afterServiceInfo':{'afterServiceTelephoneNumber':'000-0000-0000'},'minorPurchasable':True},'smartstoreChannelProduct':{'naverShoppingRegistration':True}}
         req=dict(key=x['key'],settings=SETTINGS,approved=True,expected_cost=y['cost'],expected_sale=y['sale'],metadata=metadata)
         class Resp:
             ok=True
             def __init__(self,d):self.d=d
             def json(self):return self.d
-        results=[Resp({'last':True}),Resp({'images':[{'url':'https://naver.example/original.jpg'}]}),Resp({'images':[{'url':'https://naver.example/promo.jpg'}]}),Resp({'originProductNo':123,'smartstoreChannelProductNo':456})]
+        results=[Resp({'last':True}),Resp({'images':[{'url':'https://naver.example/original.jpg'}]}),Resp({'originProductNo':123,'smartstoreChannelProductNo':456})]
         with patch.object(oc,'gql',return_value={'item':x}),patch.object(oc,'photo',return_value=Image.new('RGB',(200,200),'red')),patch.object(oc.requests,'request',side_effect=results) as calls:
             res=self.client.post('/ownerclan/publish',json=req)
-        self.assertEqual(res.status_code,200,res.text);self.assertEqual(calls.call_count,4)
-        payload=calls.call_args.kwargs['json']['originProduct']; self.assertEqual(payload['images']['representativeImage']['url'],'https://naver.example/original.jpg');self.assertIn('https://naver.example/promo.jpg',payload['detailContent']);self.assertIn('원본 설명',payload['detailContent']);self.assertIn(x['key'],oc.used_keys())
+        self.assertEqual(res.status_code,200,res.text);self.assertEqual(calls.call_count,3)
+        payload=calls.call_args.kwargs['json']['originProduct']; self.assertEqual(payload['images']['representativeImage']['url'],'https://naver.example/original.jpg');self.assertIn('https://supplier.example/detail.jpg',payload['detailContent']);self.assertIn('원본 설명',payload['detailContent']);self.assertIn(x['key'],oc.used_keys())
     def test_write_disabled(self):
         with patch.dict(os.environ,{'OWNERCLAN_ENABLE_WRITES':'0'}):
             r=self.client.post('/ownerclan/publish',json=dict(key='W1',settings=SETTINGS,approved=True,expected_cost=1,expected_sale=2,metadata={}))
@@ -96,4 +111,48 @@ class OfflineTests(unittest.TestCase):
         with patch.object(oc.requests,'post',side_effect=oc.requests.Timeout):
             with self.assertRaises(oc.HTTPException) as e:oc.gql('q','t')
         self.assertEqual(e.exception.status_code,504)
+    def auto_search(self,items,invalid=False,**options):
+        by_key={x['key']:x for x in items}
+        def answer(q,*args,**kw):
+            if 'allItems(' in q:
+                n=int(re.search(r'first: (\d+)',q)[1])
+                return {'allItems':dict(edges=[dict(node=x) for x in items[:n]],pageInfo=dict(hasNextPage=True,endCursor='next'))}
+            x=by_key[re.search(r'item\(key: "([^"]+)"',q)[1]]
+            return {'item':dict(x,returnable=False) if invalid else x}
+        with patch.object(oc,'gql',side_effect=answer) as g:
+            r=self.client.post('/ownerclan/search',json=dict(keyword='장갑',**options))
+        self.assertEqual(r.status_code,200,r.text)
+        self.assertEqual(r.json()['plan']['calls'],g.call_count)
+        return r.json()
+
+    def test_auto_prices(self):
+        d=self.auto_search([item(i,60000+1000*i) for i in range(40)],limit=5)
+        self.assertEqual(d['scanned'],30)
+        self.assertEqual(len(d['items']),5)
+        self.assertEqual(len(set(d['plan']['trace'][:3])),3)
+        self.assertTrue(all(x['eligible'] for x in d['items']))
+
+    def test_auto_hard_limit(self):
+        d=self.auto_search([item(i) for i in range(50)],invalid=True,limit=10,scan_limit=50)
+        self.assertEqual(d['plan']['calls'],15)
+        self.assertEqual(d['plan']['fetched'],30)
+        self.assertTrue(d['partial'])
+        self.assertFalse(any(x['eligible'] for x in d['items']))
+
+    def test_auto_duplicates(self):
+        d=self.auto_search([item(1)]*30,limit=10,scan_limit=5)
+        self.assertEqual(d['scanned'],1)
+        self.assertEqual(d['plan']['fetched'],5)
+        self.assertEqual(len(d['items']),1)
+
+    def test_feedback_changes_band(self):
+        candidates=[dict(price=1000+i,name='장갑',cost=1000+i,estimated_profit=100) for i in range(12)]
+        for passed in (0,1,2):
+            e=oc.PriceExplorer(candidates,'장갑')
+            for _ in range(3):
+                e.next_item()
+                e.observe(e.current==passed)
+            e.next_item()
+            self.assertEqual(e.current,passed)
+
 if __name__=='__main__':unittest.main()
