@@ -89,11 +89,6 @@ def quote(cost,fixed,margin,fee):
     profit=math.floor(sale*(1-fee/100)-cost)
     return dict(sale=sale,estimated_profit=profit,price_basis='supplier_fixed' if fixed else 'cost_estimate')
 
-def rank_key(x):
-    # Prefer confirmed saleable stock, then estimated profitability; comparable demand is unknown.
-    return (not x.get('eligible',False),x.get('estimated_profit',0)<0,
-            -x.get('estimated_profit',0),x.get('cost',float('inf')),x['key'])
-
 def eligible(x,lo,hi,margin,fee):
     try:
         x=normalize_images(x); opts=x['options']; p=float(x['price']); shipping=float(x['shippingFee']); fixed=float(x.get('fixedPrice') or 0)
@@ -125,59 +120,84 @@ def recommendation(x,s):
 CALL_LIMIT = 15
 AUTO_SCAN = 30
 
-class PriceExplorer:
-    """Stratified exploration, then online allocation using a Beta(1,1) prior."""
-    def __init__(self, candidates, keyword):
-        from statistics import median
-        self.groups = {}
-        self.trace = []
-        prices = sorted(float(x['price']) for x in candidates)
-        if not prices:
-            return
-        low, high = prices[(len(prices)-1)//3], prices[(2*len(prices)-1)//3]
-        self.scale = max(1, median(max(0, x['estimated_profit']) for x in candidates))
-        tokens = keyword.casefold().split()
-        for x in candidates:
-            p = float(x['price'])
-            name = str(x.get('name') or '').casefold()
-            match = sum(t in name for t in tokens) / max(1,len(tokens))
-            # Cap outlier profit and penalize shipping-heavy and weak matches.
-            utility = (1 + min(2, max(0,x['estimated_profit'])/self.scale))
-            utility *= (.5 + .5*match) * p/x['cost']
-            band = 0 if p <= low else 1 if p <= high else 2
-            g = self.groups.setdefault(band,dict(pool=[],checked=0,passed=0))
-            g['pool'].append((utility,x))
-        for g in self.groups.values():
-            g['pool'].sort(key=lambda pair: pair[0],reverse=True)
+# Compare the requested product with the title and the most specific category.
+# Keep all exclusions visible in the catalog. Do not infer quantity equivalence.
+import unicodedata
 
-    def next_item(self):
-        available = [(i,g) for i,g in self.groups.items() if g['checked'] < len(g['pool'])]
-        if not available:
-            return None
-        def priority(pair):
-            _,g = pair
-            n = g['checked']
-            score = g['pool'][n][0] * (1+g['passed'])/(2+n)
-            return (n==0,score)
-        self.current,g = max(available,key=priority)
-        return g['pool'][g['checked']][1]
+def words(text):
+    return re.findall(r'[가-힣a-z0-9]+', unicodedata.normalize('NFKC',str(text or '')).casefold())
 
-    def observe(self, ready):
-        g = self.groups[self.current]
-        g['checked'] += 1
-        g['passed'] += int(ready)
-        self.trace.append(self.current)
+def compact(text):
+    return ''.join(words(text))
 
-    def summary(self):
-        result=[]
-        for i,g in sorted(self.groups.items()):
-            prices=[float(x['price']) for _,x in g['pool']]
-            result.append(dict(id=i,low=min(prices),high=max(prices),
-                               candidates=len(prices),checked=g['checked'],passed=g['passed']))
-        return result
+RELATED = set("""
+소스 양념 양념장 장 초장 초고추장 쌈장 간장 드레싱 쌈채소 쌈야채 채소 야채 모둠채소 야채모듬
+육수 시럽 분말 가루 즙 주스 쥬스 잼 페이스트 향 향료 농축액 추출물 껍질 씨앗 모종
+케이스 파우치 커버 보호필름 필름 강화유리 거치대 받침대 스탠드 브라켓 홀더 스트랩 끈
+충전기 충전선 케이블 어댑터 아답터 배터리 리모컨 파워선 젠더 허브 마우스패드 키스킨
+가방 보관함 수납함 보관통 포장지 포장재 쇼핑백 박스 상자 봉투 용기 전용통 트레이
+리필 필터 교체품 부품 소모품 옵션 액세서리 악세사리 사은품 부속품 뚜껑 빨대 손잡이
+세척솔 세척제 세정제 클리너 브러쉬 브러시 패드 매트 깔개 커넥터 스티커 모형 장난감
+도안 설명서 대여 수리 렌탈 case cover holder stand cable charger protector pouch
+""".split())
+BUNDLE = {'세트','셋트','풀세트','풀셋','풀구성','패키지','선물세트','혼합구성','키트','set','bundle'}
+MODIFIERS = set('국산 국내산 수입산 정품 새상품 신제품 특가 무료배송 배송비포함 당일발송 당일배송 산지직송 직송 개별포장 진공포장 냉동 냉장 손질 반손질 완전손질 일반형 기본형 대용량 소형 중형 대형 특대 특대형 단품 본품 단독 단일 블랙 화이트 검정 흰색 남성용 여성용 공용 남녀공용 프리미엄'.split())
+
+def mismatch(raw, keyword):
+    tokens=words(keyword)
+    key=''.join(tokens)
+    name=raw.get('name') or ''
+    title=compact(name)
+    leaf=compact(re.split(r'[>/›]',(raw.get('category') or {}).get('fullName') or '')[-1])
+    if not key or not title:
+        return '검색어 또는 상품명 확인 불가'
+    # Match both joined words and reordered multi-word queries.
+    if key not in title and not all(t in title for t in tokens):
+        return '검색어 일부가 상품명에 없음'
+    if len(key)==1 and key not in leaf and not any(
+            w==key or w.endswith(key) or re.match(re.escape(key)+r'\d',w) for w in words(name)):
+        return '한 글자 검색어가 다른 단어에 포함됨'
+    if key.isascii() and key.isdigit() and not re.search(r'(?<![0-9])'+key+r'(?![0-9])',title):
+        return '모델 번호 불일치'
+    if key[-1].isdigit() and re.search(re.escape(key)+r'[0-9]',title):
+        return '모델 번호 불일치'
+    # Remove the actual query before checking modifiers. A case is a main
+    # product when queried explicitly, but not when the query is a phone.
+    remainder=title.replace(key,'')
+    for t in sorted(tokens,key=len,reverse=True):
+        remainder=remainder.replace(t,'')
+    for term in sorted(BUNDLE,key=len,reverse=True):
+        if term not in key and term in remainder:
+            return '세트·묶음 구성'
+    if re.search(r'[+＋]',name) and '+' not in keyword and not re.search(r'\d\s*[+＋]\s*\d',name):
+        return '추가 구성 포함 가능'
+    pieces=words(name)
+    for term in sorted(RELATED,key=lambda t:(-len(t),t)):
+        if term in ('박스','상자') and re.search(r'\d+'+term,title) and not leaf.endswith(term):
+            continue
+        if term in key:
+            continue
+        if (term in pieces or (len(term)>=2 and term in remainder)
+                or key+term in title and (len(term)>1 or term!='장')
+                or (leaf.endswith(term) and len(term)>=2 and (key not in leaf or leaf.endswith(key+term)))):
+            return '관련 상품 또는 부가 구성 · '+term
+    if key in title:
+        tail=title.split(key,1)[1]
+        if re.match(r'(?:전용|호환용?|교체용|용품|용[가-힣])',tail):
+            return '전용·호환 상품'
+        # An unknown noun after the search term is weak evidence. Accept
+        # recognized specifications or a category confirming the requested item.
+        if tail and key not in leaf and not tail.startswith(tuple(MODIFIERS)):
+            if re.match(r'^[가-힣]{2,}',tail):
+                return '상품명 뒷부분의 품목 확인 필요'
+    return ''
+
+def cheap(x):
+    return (x['cost'],float(x['price']),x['sale'],x['key'])
 
 
 class Search(BaseModel):
+    local_ai:bool=False
     keyword:str=Field(min_length=1,max_length=100)
     minimum:int=Field(default=0,ge=0)
     maximum:int=Field(default=10000000,gt=0,le=10000000)
@@ -354,7 +374,7 @@ def make_router(commerce_token,commerce):
         supplied = s.model_fields_set if hasattr(s,'model_fields_set') else s.__fields_set__
         auto = not {'minimum','maximum'}.intersection(supplied)
         budget = min(AUTO_SCAN,s.scan_limit) if auto else s.scan_limit
-        if not s.keyword.strip(): raise HTTPException(400,'검색어를 입력하세요')
+        if not compact(s.keyword): raise HTTPException(400,'검색어를 입력하세요')
         if s.minimum>s.maximum or s.margin+s.fee>=100: raise HTTPException(400,'가격 범위 오류')
         used=used_keys()
         target=min(s.limit,max(0,100-len(used)))
@@ -362,7 +382,7 @@ def make_router(commerce_token,commerce):
         t=token()
         deadline=time.monotonic()+45
         warnings=[]; raw_items={}; more=False; partial=False
-        basic_fields='key name price fixedPrice shippingFee status images(size: large)'
+        basic_fields='key name price fixedPrice shippingFee status images(size: large) category { fullName }'
         detail_fields='key name price fixedPrice shippingFee status adultOnly returnable openmarketSellable images(size: large) options { price quantity optionAttributes { name value } } category { fullName } production origin'
         calls = 0
         def read(q):
@@ -402,24 +422,29 @@ def make_router(commerce_token,commerce):
             if not next_cursor or next_cursor==cursor or not edges:
                 partial=True;warnings.append('추가 상품을 불러오지 못했습니다.');break
             cursor=next_cursor
-        # Basic list results are review-only until the detailed item query succeeds.
         inspected={}
+        queue=[]
         for key,raw in raw_items.items():
             rec=recommendation(raw,s)
-            reasons=['상세 정보 미조회']
+            issue=mismatch(raw,s.keyword)
+            reasons=[]
+            if issue: reasons.append(issue)
             if key in used: reasons.append('기등록/등록 시도')
             if not rec: reasons.append('가격·판매 조건 불일치')
-            inspected[key]=dict(rec or raw,eligible=False,reasons=reasons)
-        ranked=sorted((x for x in inspected.values() if x.get('key') not in used and recommendation(x,s)),key=rank_key)
-        explorer=PriceExplorer(ranked,s.keyword) if auto else None
-        queue=iter(ranked)
-        verified=0
-        # Explore first, then compare at least one additional choice when possible.
-        while verified<target or (auto and len(explorer.trace)<max(target+2,len(explorer.groups)+1)):
-            entry=explorer.next_item() if auto else next(queue,None)
-            if entry is None: break
+            elif rec['estimated_profit']<0: reasons.append('공급사 지정가 기준 예상 손실')
+            if not reasons:
+                queue.append(rec)
+                reasons.append('상세 정보 미조회')
+            inspected[key]=dict(rec or raw,eligible=False,reasons=reasons,excluded=bool(issue))
+        verified=[]
+        checked_count=0
+        goal=min(14,target+3) if s.local_ai else target
+        for entry in sorted(queue,key=cheap):
+            # If details changed cost, keep checking cheaper alternatives.
+            if len(verified)>=goal and entry['cost']>=sorted(x['cost'] for x in verified)[goal-1]:
+                break
             if calls>=CALL_LIMIT:
-                if verified<target:
+                if len(verified)<target:
                     partial=True;warnings.append('검색 호출 한도 도달')
                 break
             key=entry['key']
@@ -429,6 +454,11 @@ def make_router(commerce_token,commerce):
                 raw=normalize_images(raw)
             except HTTPException as e:
                 warnings.append(str(e.detail));partial=True;break
+            checked_count+=1
+            issue=mismatch(raw,s.keyword)
+            if issue:
+                inspected[key]=dict(raw,eligible=False,reasons=[issue],excluded=True)
+                continue
             x=eligible(raw,s.minimum,s.maximum,s.margin,s.fee)
             rec=recommendation(raw,s);reasons=[]
             if not x:
@@ -443,16 +473,26 @@ def make_router(commerce_token,commerce):
                 if rec and rec['estimated_profit']<0: reasons.append('공급사 지정가 기준 예상 손실')
                 if not reasons: reasons.append('가격·배송비·판매가 정책 또는 데이터 검증 실패')
             ready=bool(x and rec)
-            inspected[key]=dict(x or rec or raw,eligible=ready,reasons=reasons)
-            verified+=int(ready)
-            if auto: explorer.observe(ready)
-        found=[x for x in inspected.values() if x['key'] not in used and recommendation(x,s)]
-        plan=dict(auto=auto,quota=budget,fetched=fetched,calls=calls,call_limit=CALL_LIMIT,
-                  bands=explorer.summary() if auto else [],trace=explorer.trace if auto else [])
-        rows=sorted(found,key=rank_key)[:target]
-        if len(rows)<target: warnings.append(f'요청 {target}개 중 실제 확인 가능한 후보 {len(rows)}개: 검색 결과/재고/호출 제한 때문')
-        if any(not x['eligible'] for x in rows): warnings.append('미검증/조건 미충족 후보는 검토용이며 실제 등록 불가')
-        return {'plan':plan,'pricing':{'fee':s.fee,'margin':s.margin,'basis':'estimate_not_market_price'},'items':rows,'catalog':list(inspected.values()),'scanned':len(inspected),'more':more,'reserved':len(used),'remaining':max(0,100-len(used)),'warning':' / '.join(dict.fromkeys(warnings)),'requested':s.limit,'partial':partial,'image_hosts':sorted({urlparse(x['images'][0]).hostname for x in rows if x.get('images') and urlparse(x['images'][0]).hostname})}
+            inspected[key]=dict(x or rec or raw,eligible=ready,reasons=reasons,excluded=False,checked=True)
+            if ready: verified.append(inspected[key])
+        # Keep optional review slots separate from confirmed stock.
+        rows=sorted(verified,key=cheap)[:target]
+        fallback=[x for x in inspected.values() if not x['eligible'] and not x.get('excluded')
+                  and x['key'] not in used and x.get('estimated_profit',-1)>=0 and recommendation(x,s)]
+        rows += sorted(fallback,key=cheap)[:target-len(rows)]
+        rows.sort(key=cheap)
+        extra={}
+        if s.local_ai:
+            extra=dict(pool=sorted(verified+fallback,key=cheap)[:AUTO_SCAN],pick_limit=target,
+                       search_warning=' / '.join(dict.fromkeys(warnings)))
+        if any(not x['eligible'] for x in rows):
+            warnings.append(f'등록 조건 통과 {len(verified)}개 · 검토 전용 {len(rows)-len(verified)}개 (등록 불가)')
+        plan=dict(quota=budget,fetched=fetched,calls=calls,call_limit=CALL_LIMIT,
+                  excluded=sum(x.get('excluded',False) for x in inspected.values()),
+                  checked=checked_count,verified=len(verified),strategy='main_product_cost')
+        if len(rows)<s.limit:
+            warnings.append(f'요청 {s.limit}개 중 본품 후보 {len(rows)}개. 나머지는 상품 둘러보기에서 사유를 확인하세요.')
+        return {**extra,'plan':plan,'pricing':{'fee':s.fee,'margin':s.margin,'basis':'estimate_not_market_price'},'items':rows,'catalog':list(inspected.values()),'scanned':len(inspected),'more':more,'reserved':len(used),'remaining':max(0,100-len(used)),'warning':' / '.join(dict.fromkeys(warnings)),'requested':s.limit,'partial':partial,'image_hosts':sorted({urlparse(x['images'][0]).hostname for x in rows if x.get('images') and urlparse(x['images'][0]).hostname})}
     @r.post('/naver/status')
     def naver_status():
         data=naver('POST','/v1/products/search',json={'page':1,'size':1})
@@ -500,6 +540,7 @@ def make_router(commerce_token,commerce):
             if c.execute(f'SELECT COUNT(*) FROM {table}').fetchone()[0]>=100: raise HTTPException(409,'누적 100개 제한')
             if c.execute(f'SELECT 1 FROM {table} WHERE key={ph}',(p.key,)).fetchone(): raise HTTPException(409,'이미 등록 또는 시도한 상품')
         t=token(); x=eligible(gql('query { item(key: '+json.dumps(p.key)+') { '+FIELDS+' content } }',t)['item'],p.settings.minimum,p.settings.maximum,p.settings.margin,p.settings.fee)
+        if x and mismatch(x,p.settings.keyword): raise HTTPException(409,'상품명·구성이 검색 조건과 다릅니다. 다시 검색하세요.')
         if not x or x['cost']!=p.expected_cost or x['sale']!=p.expected_sale: raise HTTPException(409,'상품 상태/가격 변경: 다시 검색 및 승인')
         if x.get('fixedPrice') and float(x['fixedPrice'])!=x['sale']: raise HTTPException(400,'소비자 준수 가격이 계산 판매가와 다릅니다. 가격 정책 확인 필요')
         m=p.metadata
