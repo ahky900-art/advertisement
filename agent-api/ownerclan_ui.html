@@ -1,32 +1,1653 @@
-<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>오너클랜 상품 등록</title><style>
-:root{font-family:system-ui,"Malgun Gothic",sans-serif;color:#17263a;background:#f1f5f9;font-size:14px}*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0}main{max-width:1240px;margin:auto;padding:30px 26px 60px}h1{font-size:30px;letter-spacing:-1.3px;margin:0 0 7px}h2{font-size:19px;letter-spacing:-.5px;margin:0 0 16px}h3{font-size:16px;margin:0 0 9px}p{line-height:1.65;margin:10px 0}section,article{background:#fff;padding:22px;margin:16px 0;border:1px solid #e0e7ef;border-radius:18px;box-shadow:0 4px 20px #17263a08}label{display:flex; flex-direction:column;gap:7px;font-weight:600;color:#45566a;min-width:0}input,textarea,button,select{font:inherit;padding:11px 12px;border:1px solid #d6e0eb;border-radius:9px;min-width:0}input:focus,textarea:focus,select:focus{outline:2px solid #60a5fa;outline-offset:1px}textarea{width:100%;min-height:100px}button{background:#176b59;color:white;cursor:pointer;font-weight:650;border:none}button:hover:not(:disabled){filter:brightness(.92)}button:disabled{opacity:.45;cursor:not-allowed}button.secondary{background:#e6edf4;color:#34465a}img{width:100%;height:150px;object-fit:contain;background:#f8fafc;border-radius:9px}pre{white-space:pre-wrap;overflow-wrap:anywhere;color:#45566a;font:inherit;font-size:13px}small{color:#65768b}details{margin:16px 0}summary{cursor:pointer;font-weight:650}article textarea{min-height:130px}.preview{width:240px;height:240px}.hero{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:18px}.eyebrow{font-size:11px;font-weight:800;letter-spacing:2px;color:#176b59}.sub{color:#607087;margin:0}.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:14px}.fields label:first-child{grid-column:span 2}.bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin:16px 0}.metric{background:#fff;border:1px solid #e0e7ef;border-radius:14px;padding:16px}.metric span{display:block;color:#607087;font-size:12px}.metric strong{font-size:25px;display:block;margin-top:5px}.catalog{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px;max-height:590px;overflow-y:auto;padding:4px;overscroll-behavior:contain}.product{border:1px solid #e0e7ef;border-radius:12px;padding:12px;min-width:0}.product h3{overflow-wrap:anywhere;line-height:1.4}.tag{display:inline-block;font-size:11px;font-weight:700;padding:4px 7px;border-radius:6px;background:#edf2f7;color:#53657a;margin:6px 0}.good{background:#dff6eb;color:#126046}.warn{background:#fff1da;color:#8a5110}.money{font-size:19px;font-weight:750;color:#152b40}.notice{padding:12px 14px;border-radius:9px;background:#f1f5f9;line-height:1.6;white-space:pre-wrap}.notice.error{background:#fff0e4;color:#8b3a12}.check{display:flex;flex-direction:row;align-items:center;gap:8px}.check input{width:18px;height:18px;flex:none}#login{max-width:440px;margin:40px auto}#login form{display:grid;gap:14px}#results article{box-shadow:none;border-radius:12px}#results article img:not(.preview){width:130px}#historyStatus,#catStatus,#noticeStatus{max-height:250px;overflow:auto} @media(max-width:550px){main{padding:18px 12px}section{padding:15px}.fields label:first-child{grid-column:span 1}.catalog{grid-template-columns:repeat(2,minmax(0,1fr));max-height:530px}.product{padding:8px}.product img{height:100px}h1{font-size:22px}}
-</style><main><header class="hero"><div><div class="eyebrow">SALES AGENT / PRODUCT SOURCING</div><h1>상품 소싱 스튜디오</h1><p class="sub">오너클랜에서 발견하고, 스마트스토어에서 판매하세요.</p></div><button id="logout" class="secondary" hidden>로그아웃</button></header><section id="login"><h2>관리자 로그인</h2><form id="loginForm"><label>아이디<input id="username" autocomplete="username" required></label><label>비밀번호<input id="password" type="password" autocomplete="current-password" required></label><button>로그인</button></form><p id="loginStatus" role="alert"></p></section><div id="dashboard" hidden><div class="metrics"><div class="metric"><span>조회 상품</span><strong id="scanCount">—</strong></div><div class="metric"><span>적격 상품</span><strong id="eligibleCount">—</strong></div><div class="metric"><span>추천 상품</span><strong id="pickCount">—</strong></div><div class="metric"><span>스마트스토어 상품 수</span><strong id="storeCount">—</strong></div></div><section><h2>01 · 상품 검색 조건</h2><div class="fields"><label>키워드<input id="keyword" value="방한 장갑"></label><label>최소 도매가<input id="minimum" type="number" value="3000"></label><label>최대 도매가<input id="maximum" type="number" value="15000"></label><label>등록할 상품 수 K (1~10)<input id="limit" type="number" min="1" max="10" value="5"></label><label>검색 범위<select id="scan_limit"><option value="5">5개 (빠른 테스트)</option><option value="10" selected>10개</option><option value="20">20개</option><option value="30">30개</option><option value="50">50개</option></select></label><label>목표 마진율 %<input id="margin" type="number" value="20"></label><label>수수료 가정 %<input id="fee" type="number" value="6"></label></div><p><small>배송비 포함 원가 기준 정렬. 판매 중 상품 기본 정보 우선 조회 후 저가 후보만 상세 검증. 조회 실패 시 범위를 자동 축소하며, 미검증 상품은 등록할 수 없습니다. 재고 1개부터 등록 가능. 추천은 오너클랜 키워드 검색과 가격 중심으로 선정하며 미확인 상품은 검토용으로 표시합니다. 실제 등록은 검증된 단일 상품만 지원합니다. 대표 이미지는 실제 사진, 상세페이지에는 자동 제작 홍보 이미지와 원본 설명을 사용합니다.</small></p><button id="search">후보 검색 (등록 안 함)</button><div id="status" class="notice" role="status">검색 조건을 지정해 주세요.</div></section><section><h2>02 · 검색 상품 둘러보기</h2><div class="bar"><select id="filter"><option value="all">전체 상품</option><option value="eligible">적격 상품</option><option value="excluded">제외 상품</option><option value="picked">추천 상품</option></select><select id="sort"><option value="original">검색 순서</option><option value="price">도매가 낮은 순</option></select><span id="catalogCount"></span></div><div id="catalog" class="catalog"><p>검색 결과가 여기에 표시됩니다.</p></div></section><section><h2>03 · 네이버 연결 및 등록 준비</h2><button id="naverCheck">네이버 연결 확인</button><pre id="naverStatus"></pre><button id="history">등록 기록 확인</button><pre id="historyStatus"></pre><details><summary>등록 정보 설정 (필수 정보 검증)</summary><p>동일한 판매 조건의 상품에만 공통 배송·반품·AS 정보를 적용하세요. 상품별 원산지·고시·인증 정보는 반드시 실제 상품과 일치해야 합니다.</p><label>네이버 카테고리 검색<input id="catKeyword" placeholder="예: 장갑"></label><button id="catSearch">카테고리 조회</button><pre id="catStatus"></pre><label>고시 유형<input id="noticeType" placeholder="예: FASHION_ITEMS"></label><button id="noticeSearch">고시 필수 항목 조회</button><pre id="noticeStatus"></pre><label>기존 상품 원상품번호 (선택)<input id="referenceNo" placeholder="원상품번호"></label><button id="referenceLoad">배송·AS 설정 불러오기</button><pre id="referenceStatus"></pre><label>공통 등록 정보 JSON<textarea id="template" placeholder='{"leafCategoryId":"실제 카테고리 ID", "deliveryInfo":{}, "detailAttribute":{}, "smartstoreChannelProduct":{}}'></textarea></label><button id="applyTemplate">현재 후보에 공통 정보 복사</button></details><h2>04 · 추천 상품 검토 및 일괄 등록</h2><p>상품별 필수 정보를 확인한 후 전체 승인 버튼으로 K개를 한 번에 등록합니다. 실제 상품의 사진 및 상세설명 사용권도 확인하세요.</p><label class="check"><input id="approveAll" type="checkbox">모든 후보의 판매 조건 및 필수 정보 검토 완료</label><button id="publish" disabled>선정 상품 일괄 등록</button><div id="results"></div></section></div></main><script>
-const $=id=>document.getElementById(id);let settings,rows=[],catalog=[],picks=new Set(),writeReady=false;const status=$('status');
-async function api(path,body){const r=await fetch('/ownerclan/'+path,{method:'POST',headers:{'Content-Type':'application/json','X-Ownerclan-Request':'1'},credentials:'same-origin',body:JSON.stringify(body)});const raw=await r.text();let d;try{d=JSON.parse(raw);}catch{throw Error(`서버 응답 오류 (HTTP ${r.status})`);}if(!r.ok)throw Error(typeof d.detail==='string'?d.detail:JSON.stringify(d.detail||d));return d;}
-function show(logged){$('login').hidden=logged;$('dashboard').hidden=!logged;$('logout').hidden=!logged;}
-$('loginForm').onsubmit=async e=>{e.preventDefault();try{await api('login',{username:$('username').value,password:$('password').value});$('password').value='';$('loginStatus').textContent='';show(true);}catch(e){$('loginStatus').textContent=e.message;}};
-$('logout').onclick=async()=>{try{await api('logout',{});location.reload();}catch(e){status.textContent=e.message;}};
-fetch('/ownerclan/session',{credentials:'same-origin',cache:'no-store'}).then(r=>r.json()).then(d=>show(d.authenticated===true)).catch(()=>show(false));
-function node(tag,text,parent){const el=document.createElement(tag);el.textContent=text;parent.append(el);return el;}
+<!doctype html>
+<html lang="ko">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width, initial-scale=1"
+  /><title>Picklab · 상품 소싱</title
+  ><style>
+    :root {
+      font:
+        14px/1.5 "Pretendard",
+        "Apple SD Gothic Neo",
+        "Malgun Gothic",
+        "Noto Sans CJK KR",
+        sans-serif;
+      color: #222236;
+      background: #f6f7fb;
+      --p: #643eee;
+      --line: #e6e6ef;
+      --dim: #676a80;
+      letter-spacing: -0.35px;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body,
+    h1,
+    h2,
+    h3,
+    p {
+      margin: 0;
+    }
+    [hidden] {
+      display: none !important;
+    }
+    main,
+    .wrap {
+      width: min(1180px, 93%);
+      margin: auto;
+    }
+    main {
+      padding: 28px 0 80px;
+    }
+    header {
+      background: white;
+      border-bottom: 1px solid var(--line);
+    }
+    .bar,
+    .wrap,
+    nav,
+    .brand,
+    .check {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .wrap {
+      min-height: 72px;
+    }
+    .brand {
+      font: 900 25px Arial;
+      letter-spacing: -1.3px;
+      gap: 9px;
+      margin-right: 40px;
+    }
+    .brand svg {
+      width: 34px;
+    }
+    nav button,
+    #logout {
+      color: var(--dim);
+      background: white;
+    }
+    nav button[aria-current="true"] {
+      color: var(--p);
+      background: #f1edff;
+    }
+    #logout,
+    .right {
+      margin-left: auto;
+    }
+    #logout {
+      border: 1px solid var(--line);
+    }
+    button,
+    input,
+    select,
+    textarea {
+      font: inherit;
+      border-radius: 10px;
+      min-width: 0;
+      max-width: 100%;
+      padding: 11px 14px;
+      border: 1px solid #dedeea;
+      color: inherit;
+      background: white;
+    }
+    button,
+    summary,
+    select {
+      cursor: pointer;
+    }
+    button {
+      background: var(--p);
+      border: 0;
+      color: white;
+      font-weight: 700;
+      transition: 0.16s;
+    }
+    button:hover:enabled {
+      filter: brightness(0.94);
+      transform: translateY(-1px);
+    }
+    button:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
+    button.secondary,
+    button.chip {
+      background: #f2f2f8;
+      color: #52546c;
+    }
+    button.chip {
+      border-radius: 20px;
+      padding: 6px 13px;
+      font-size: 13px;
+    }
+    :focus-visible {
+      outline: 3px solid #ad9aff;
+      outline-offset: 2px;
+    }
+    section,
+    article,
+    .metric,
+    .panel {
+      background: white;
+      padding: 24px;
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      margin-bottom: 18px;
+      box-shadow: 0 3px 8px #29235103;
+    }
+    .hero {
+      position: relative;
+      padding: 34px 36px 52px;
+      background:
+        radial-gradient(ellipse at 83% 80%, #d7cdff, transparent 46%),
+        linear-gradient(108deg, #f0eeff, #eae6ff);
+      border-radius: 22px 22px 0 0;
+      overflow: hidden;
+    }
+    .art {
+      position: absolute;
+      right: 4%;
+      width: 335px;
+      top: 0;
+    }
+    .kicker {
+      color: var(--p);
+      font: bold 11px Arial;
+      letter-spacing: 1.8px;
+    }
+    h1 {
+      font-size: 32px;
+      letter-spacing: -1.7px;
+      margin: 8px 0 4px;
+    }
+    h2 {
+      font-size: 20px;
+      letter-spacing: -0.8px;
+    }
+    h3 {
+      font-size: 16px;
+    }
+    p,
+    small,
+    label,
+    pre {
+      color: var(--dim);
+    }
+    small {
+      font-size: 12px;
+    }
+    p,
+    pre {
+      line-height: 1.7;
+    }
+    p,
+    summary,
+    details,
+    pre:not(:empty) {
+      margin: 10px 0;
+    }
+    pre,
+    .notice {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      font: inherit;
+      max-height: 270px;
+      overflow: auto;
+    }
+    #finder {
+      margin-top: -27px;
+      position: relative;
+      box-shadow: 0 10px 30px #35277409;
+    }
+    .fields {
+      display: grid;
+      grid-template-columns: 2fr 1fr 1fr 0.8fr 0.8fr auto;
+      align-items: end;
+      gap: 12px;
+    }
+    label {
+      display: grid;
+      gap: 7px;
+      min-width: 0;
+      font-size: 13px;
+      font-weight: 600;
+    }
+    input,
+    select {
+      height: 46px;
+      font-size: 14px;
+      font-weight: 500;
+      color: #202137;
+    }
+    #keyword {
+      background: #f8f8fc;
+      font-weight: 700;
+    }
+    #search {
+      height: 46px;
+      padding: 0 23px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }
+    #recent {
+      margin-top: 17px;
+      gap: 8px;
+    }
+    .notice:not(:empty) {
+      margin-top: 16px;
+      padding: 12px;
+      background: #f4f1ff;
+      color: #5435ae;
+      border-radius: 10px;
+      font-size: 13px;
+    }
+    .error,
+    .loss {
+      color: #c43745 !important;
+    }
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 14px;
+    }
+    .metric {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 20px;
+    }
+    .metric i {
+      display: grid;
+      place-items: center;
+      width: 44px;
+      height: 44px;
+      border-radius: 14px;
+      background: var(--t);
+      color: var(--f);
+    }
+    .metric span {
+      font-size: 13px;
+      color: var(--dim);
+    }
+    .metric strong {
+      font: 700 24px Arial;
+      display: block;
+      margin-top: 4px;
+    }
+    .catalog {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+      gap: 16px;
+      max-height: 710px;
+      overflow: auto;
+      padding: 16px 2px;
+      overscroll-behavior: contain;
+    }
+    .product {
+      position: relative;
+      border: 1px solid var(--line);
+      padding: 13px;
+      border-radius: 16px;
+      overflow-wrap: anywhere;
+    }
+    .product img {
+      height: 165px;
+      width: 100%;
+      object-fit: contain;
+      border-radius: 10px;
+      background: #fafafc;
+    }
+    .product h3 {
+      font-size: 15px;
+      margin: 6px 0;
+    }
+    .product p {
+      font-size: 13px;
+      margin: 6px 0;
+    }
+    .tag {
+      display: inline-block;
+      margin: 10px 0 3px;
+      padding: 4px 9px;
+      border-radius: 7px;
+      font-size: 12px;
+      font-weight: 700;
+      background: #fff2d9;
+      color: #965a0c;
+    }
+    .good {
+      background: #e1f8f0;
+      color: #007452;
+    }
+    .money {
+      font-size: 19px;
+      font-weight: bold;
+    }
+    .save {
+      position: absolute;
+      right: 15px;
+      top: 16px;
+      border: 1px solid var(--line);
+      border-radius: 50%;
+      background: white;
+      color: #65657a;
+      padding: 7px;
+      line-height: 0;
+    }
+    .save[aria-pressed="true"] {
+      color: var(--p);
+      background: #ebe6ff;
+    }
+    .save[aria-pressed="true"] svg {
+      fill: currentColor;
+    }
+    .empty {
+      grid-column: 1/-1;
+      text-align: center;
+      background: #fafafd;
+      border: 1px dashed #dbdbea;
+      padding: 35px 10px;
+      border-radius: 14px;
+      color: #76788a;
+    }
+    .empty svg {
+      display: block;
+      margin: 0 auto 12px;
+      color: #9983ef;
+      width: 36px;
+      height: 36px;
+    }
+    #compare {
+      display: grid;
+      gap: 10px;
+      margin-top: 18px;
+    }
+    .line {
+      display: grid;
+      grid-template-columns: 32px minmax(0, 1fr) 115px 115px 120px 80px;
+      align-items: center;
+      gap: 14px;
+      border-top: 1px solid var(--line);
+      padding: 14px 0 3px;
+    }
+    .line b {
+      color: var(--p);
+    }
+    .line span {
+      overflow-wrap: anywhere;
+    }
+    .track {
+      height: 6px;
+      border-radius: 6px;
+      background: #f1eff9;
+      margin-top: 8px;
+    }
+    .track div {
+      background: #8969ff;
+      height: 100%;
+      border-radius: 6px;
+    }
+    .line small {
+      display: block;
+      margin-bottom: 3px;
+    }
+    #login {
+      max-width: 425px;
+      margin: 7vh auto;
+      padding: 32px;
+    }
+    #login form {
+      display: grid;
+      gap: 16px;
+      margin-top: 20px;
+    }
+    textarea {
+      width: 100%;
+      min-height: 130px;
+      font: 13px/1.6 monospace;
+    }
+    .check {
+      margin: 16px 0;
+      flex-wrap: nowrap;
+    }
+    .check input {
+      accent-color: var(--p);
+      height: 18px;
+      width: 18px;
+      flex: none;
+    }
+    article {
+      overflow-wrap: anywhere;
+      margin-top: 16px;
+    }
+    article img {
+      max-width: 140px;
+      margin-top: 10px;
+    }
+    article textarea {
+      margin-top: 14px;
+    }
+    summary {
+      font-weight: bold;
+    }
+    details button {
+      margin: 10px 0;
+    }
+    .toolbar {
+      margin-bottom: 16px;
+    }
+    .toolbar select,
+    .toolbar input {
+      height: 40px;
+      padding: 8px 10px;
+    }
+    .toolbar button {
+      padding: 10px 14px;
+    }
+    #ad {
+      width: 112px;
+    }
+    #query {
+      width: 165px;
+    }
+    @media (max-width: 960px) {
+      .fields {
+        grid-template-columns: repeat(3, 1fr);
+      }
+      .art {
+        right: 0;
+        width: 260px;
+        top: 15px;
+      }
+      .metric {
+        padding: 12px;
+        gap: 8px;
+      }
+      .line {
+        grid-template-columns: 28px 1fr 90px 90px 100px 70px;
+      }
+      .brand {
+        margin-right: 0;
+      }
+    }
+    @media (max-width: 740px) {
+      .wrap {
+        padding: 12px 0;
+      }
+      nav {
+        order: 3;
+        width: 100%;
+        gap: 4px;
+      }
+      nav button {
+        flex: 1;
+        padding: 9px 4px;
+        font-size: 13px;
+      }
+      .fields,
+      .metrics,
+      .catalog {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 9px;
+      }
+      .fields label:first-child,
+      #search {
+        grid-column: 1/-1;
+      }
+      .hero {
+        padding: 20px 16px 36px;
+      }
+      .art {
+        width: 120px;
+        right: -11px;
+        top: 6px;
+      }
+      h1 {
+        font-size: 22px;
+      }
+      .hero p {
+        font-size: 12px;
+        margin-top: 14px;
+      }
+      main {
+        padding-top: 14px;
+      }
+      section,
+      article {
+        padding: 14px;
+      }
+      .metric i {
+        width: 34px;
+        height: 34px;
+      }
+      .metric strong {
+        font-size: 20px;
+      }
+      .metric span {
+        font-size: 12px;
+      }
+      .line {
+        grid-template-columns: repeat(3, 1fr);
+        gap: 8px;
+        font-size: 13px;
+      }
+      .line > span:nth-child(2) {
+        grid-column: span 2;
+      }
+      .product {
+        padding: 8px;
+      }
+      .product img {
+        height: 110px;
+      }
+      .product h3 {
+        font-size: 13px;
+      }
+      .bar {
+        gap: 8px;
+      }
+      .toolbar > * {
+        flex: auto;
+      }
+      .toolbar h2 {
+        width: 100%;
+      }
+      .right {
+        margin-left: 0;
+      }
+      #query {
+        width: 100%;
+      }
+      .toolbar select {
+        max-width: 100%;
+      }
+      #ad {
+        width: 95px;
+      }
+    }
+    #results .detail-preview {
+      margin: 12px 0;
+      border: 1px solid #d9e3eb;
+      border-radius: 12px;
+      padding: 12px;
+      background: #f7fafc;
+      max-height: 620px;
+      overflow: auto;
+      overscroll-behavior: contain;
+    }
+    #results .detail-preview img.detail-image {
+      display: block;
+      width: auto;
+      max-width: 100%;
+      height: auto;
+      max-height: none;
+      object-fit: contain;
+      margin: 0 auto 10px;
+      border-radius: 0;
+    }
+    #results .detail-preview .detail-status {
+      position: sticky;
+      top: 0;
+      background: #f7fafc;
+      padding: 8px;
+      z-index: 1;
+      color: #42566e;
+    }
+    #results .detail-preview figure {
+      margin: 0 0 12px;
+    }
+    #results .detail-preview figcaption {
+      font-size: 12px;
+      color: #a54d1a;
+      text-align: center;
+    }
+  </style>
+  <body>
+    <header>
+      <div class="wrap">
+        <div class="brand">
+          <svg viewBox="0 0 36 36">
+            <rect width="36" height="36" rx="11" fill="#653ef3" />
+            <path
+              d="M9 27V11L18 7 27 11V21L18 25V15L9 11M18 15L27 11"
+              fill="none"
+              stroke="white"
+              stroke-width="3"
+              stroke-linejoin="round"
+            /></svg
+          >Picklab
+        </div>
+        <nav hidden id="nav">
+          <button data-page="source" aria-current="true">상품 탐색</button
+          ><button data-page="review">등록 검토 <span id="num"></span></button
+          ><button data-page="store">스토어 설정</button>
+        </nav>
+        <button id="logout" hidden>로그아웃</button>
+      </div>
+    </header>
+    <main>
+      <section id="login">
+        <h2>관리자 로그인</h2>
+        <form id="loginForm">
+          <label
+            >아이디<input
+              id="username"
+              autocomplete="username"
+              required /></label
+          ><label
+            >비밀번호<input
+              id="password"
+              type="password"
+              autocomplete="current-password"
+              required /></label
+          ><button>로그인</button>
+        </form>
+        <p id="loginStatus" role="alert"></p>
+      </section>
+      <div id="dashboard" hidden>
+        <div id="source">
+          <div class="hero">
+            <div class="kicker">OWNERCLAN × SMARTSTORE</div>
+            <h1>오늘의 상품 찾기</h1>
+            <p>키워드 하나로 판매 후보를 찾고, 예상 이익을 비교하세요.</p>
+            <svg viewBox="0 0 360 190" class="art" aria-hidden="true">
+              <defs>
+                <linearGradient id="a" x2="0.75" y2="1">
+                  <stop stop-color="#bba8ff" />
+                  <stop offset="1" stop-color="#7850fa" />
+                </linearGradient>
+                <linearGradient id="b" x2=".8" y2=".9">
+                  <stop stop-color="#8b64ff" />
+                  <stop offset="1" stop-color="#4222c2" />
+                </linearGradient>
+                <linearGradient id="c" x2="0" y2="1">
+                  <stop stop-color="#fff" />
+                  <stop offset="1" stop-color="#d9caff" />
+                </linearGradient>
+                <filter id="blur"><feGaussianBlur stdDeviation="6" /></filter>
+              </defs>
+              <ellipse
+                cx="191"
+                cy="157"
+                rx="108"
+                ry="14"
+                fill="#8565ef"
+                opacity=".28"
+                filter="url(#blur)"
+              />
+              <g transform="rotate(-9 180 100)" stroke-linejoin="round">
+                <path d="M106 57 198 32 274 65 182 93Z" fill="url(#c)" />
+                <path d="M106 57 182 93V171L106 130Z" fill="url(#a)" />
+                <path d="M182 93 274 65V141L182 171Z" fill="url(#b)" />
+                <path
+                  d="M106 57 182 93 274 65M182 93V170"
+                  fill="none"
+                  stroke="white"
+                  opacity=".65"
+                  stroke-width="2"
+                />
+                <path d="M139 48 160 42 235 77 214 84Z" fill="#fff" />
+                <path
+                  d="M214 84 235 77V106L230 104 224 110 219 107 214 112Z"
+                  fill="#e1dbff"
+                />
+                <path
+                  d="M125 96Q140 132 162 116M154 112 164 115 161 126"
+                  fill="none"
+                  stroke="#fff"
+                  stroke-width="5"
+                  stroke-linecap="round"
+                />
+              </g>
+              <g transform="translate(60 66) rotate(-21)">
+                <rect width="64" height="42" rx="11" fill="#a1c854" />
+                <rect y="-4" width="64" height="42" rx="11" fill="#d6ff84" />
+                <path
+                  d="M13 25 26 13 34 21 50 6M39 6H50V17"
+                  stroke="#31451b"
+                  stroke-width="4"
+                  fill="none"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </g>
+              <g transform="translate(259 98) rotate(14)">
+                <rect width="70" height="43" rx="10" fill="#b4a0f4" />
+                <rect y="-4" width="70" height="43" rx="10" fill="white" />
+                <path
+                  d="M13 9H56M13 18H40M13 27H29"
+                  stroke="#a087fe"
+                  stroke-width="5"
+                  stroke-linecap="round"
+                />
+              </g>
+              <path
+                id="star"
+                d="M91 126Q92 139 104 140Q92 141 91 154Q90 141 78 140Q90 139 91 126"
+                fill="#8255fa"
+              />
+              <use href="#star" x="193" y="-101" />
+              <use href="#star" x="39" y="-117" />
+            </svg>
+          </div>
+          <section id="finder">
+            <form id="find">
+              <div class="fields">
+                <label
+                  >키워드<input
+                    id="keyword"
+                    required
+                    maxlength="100"
+                    placeholder="어떤 상품을 찾으세요?" /></label
+                ><label
+                  >최소 도매가<input
+                    id="minimum"
+                    type="number"
+                    min="0"
+                    value="0" /></label
+                ><label
+                  >최대 도매가<input
+                    id="maximum"
+                    type="number"
+                    min="1"
+                    value="50000" /></label
+                ><label
+                  >추천 수<input
+                    id="limit"
+                    type="number"
+                    min="1"
+                    max="10"
+                    value="5" /></label
+                ><label
+                  >검색 범위<select id="scan_limit">
+                    <option value="5">5개</option>
+                    <option value="10">10개</option>
+                    <option value="20">20개</option>
+                    <option value="30" selected>30개</option>
+                    <option value="50">50개</option>
+                  </select></label
+                ><button id="search">
+                  <svg
+                    width="21"
+                    height="21"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                    stroke-width="1.9"
+                    fill="none"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M17 10A7 7 0 1 1 3 10a7 7 0 1 1 14 0M15 15l6 6"
+                    /></svg
+                  >상품 찾기
+                </button>
+              </div>
+            </form>
+            <div class="bar" id="recent"></div>
+            <div id="status" class="notice" role="status"></div>
+          </section>
+          <div class="metrics">
+            <div class="metric">
+              <i style="--t: #efebff; --f: #7349ec"
+                ><svg
+                  width="21"
+                  height="21"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                  stroke-width="1.9"
+                  fill="none"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"
+                  /></svg
+              ></i>
+              <div><span>조회 상품</span><strong id="scanCount">—</strong></div>
+            </div>
+            <div class="metric">
+              <i style="--t: #dcf9ef; --f: #009e72"
+                ><svg
+                  width="21"
+                  height="21"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                  stroke-width="1.9"
+                  fill="none"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M21 12a9 9 0 1 1-9-9M8 11l4 4L21 5" /></svg
+              ></i>
+              <div>
+                <span>등록 가능</span><strong id="eligibleCount">—</strong>
+              </div>
+            </div>
+            <div class="metric">
+              <i style="--t: #fff2d9; --f: #de8b0c"
+                ><svg
+                  width="21"
+                  height="21"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                  stroke-width="1.9"
+                  fill="none"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 2l3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z" /></svg
+              ></i>
+              <div><span>추천 상품</span><strong id="pickCount">—</strong></div>
+            </div>
+            <div class="metric">
+              <i style="--t: #e8f1ff; --f: #4277e7"
+                ><svg
+                  width="21"
+                  height="21"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                  stroke-width="1.9"
+                  fill="none"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M3 10l2-7h14l2 7q-3 4-6 0-3 4-6 0-3 4-6 0M5 13v8h14v-8M10 21v-6h4v6"
+                  /></svg
+              ></i>
+              <div>
+                <span>스토어 상품</span><strong id="storeCount">—</strong>
+              </div>
+            </div>
+          </div>
+          <section id="comparison" hidden>
+            <div class="bar toolbar">
+              <h2 id="compTitle">추천 상품 비교</h2>
+              <label class="bar right"
+                >주문당 광고비
+                <input id="ad" type="number" min="0" value="0" />원</label
+              ><button class="secondary" id="csv">CSV 저장 ↓</button>
+            </div>
+            <p>
+              광고비 한도는 예상 이익이 0원이 되는 금액이에요. 광고비를 바꿔도
+              실제 판매가와 광고 설정은 유지돼요.
+            </p>
+            <div id="compare"></div>
+            <details>
+              <summary>계산 기준 보기</summary>
+              <p>
+                원가는 도매가와 배송비를 합한 금액입니다. 판매가는 공급사
+                지정가를 우선하며, 없으면 수수료 6%와 목표 이익률 10%를 가정해
+                계산합니다. 예상 잔액은 판매가에서 수수료, 원가, 입력한 광고비를
+                뺀 값입니다. 시장가, 수요, 반품 비용과 세금은 반영하지 않습니다.
+              </p>
+            </details>
+          </section>
+          <section>
+            <div class="bar toolbar">
+              <h2>상품 둘러보기 <small id="catalogCount"></small></h2>
+              <input
+                class="right"
+                id="query"
+                placeholder="결과 내 검색"
+                aria-label="결과 내 검색"
+              /><select id="filter" aria-label="상품 필터">
+                <option value="all">전체 상품</option>
+                <option value="picked">추천 상품</option>
+                <option value="saved">이번 검색에서 찜</option>
+                <option value="eligible">등록 가능</option>
+                <option value="excluded">검토 필요</option></select
+              ><select id="sort" aria-label="정렬">
+                <option value="original">검색 순서</option>
+                <option value="profit">예상 이익 높은 순</option>
+                <option value="price">도매가 낮은 순</option>
+              </select>
+            </div>
+            <div id="catalog" class="catalog">
+              <div class="empty">
+                <svg
+                  width="21"
+                  height="21"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                  stroke-width="1.9"
+                  fill="none"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M17 10A7 7 0 1 1 3 10a7 7 0 1 1 14 0M15 15l6 6"
+                  /></svg
+                >키워드를 검색하면 상품 사진과 예상 이익을 볼 수 있어요.
+              </div>
+            </div>
+          </section>
+        </div>
+        <div hidden id="store">
+          <section>
+            <h2 class="toolbar">스마트스토어 연결</h2>
+            <button id="naverCheck">네이버 연결 확인</button>
+            <pre id="naverStatus"></pre>
+            <button id="history">등록 기록 확인</button>
+            <pre id="historyStatus"></pre>
+            <details>
+              <summary>등록 정보 설정 (필수 정보 검증)</summary>
+              <p>
+                동일한 판매 조건의 상품에만 공통 배송·반품·AS 정보를 적용하세요.
+                상품별 원산지·고시·인증 정보는 반드시 실제 상품과 일치해야
+                합니다.
+              </p>
+              <label
+                >네이버 카테고리 검색<input
+                  id="catKeyword"
+                  placeholder="예: 장갑" /></label
+              ><button id="catSearch">카테고리 조회</button>
+              <pre id="catStatus"></pre>
+              <label
+                >고시 유형<input
+                  id="noticeType"
+                  placeholder="예: FASHION_ITEMS" /></label
+              ><button id="noticeSearch">고시 필수 항목 조회</button>
+              <pre id="noticeStatus"></pre>
+              <label
+                >기존 상품 원상품번호 (선택)<input
+                  id="referenceNo"
+                  placeholder="원상품번호" /></label
+              ><button id="referenceLoad">배송·AS 설정 불러오기</button>
+              <pre id="referenceStatus"></pre>
+              <label
+                >공통 등록 정보 JSON<textarea
+                  id="template"
+                  placeholder='{"leafCategoryId":"실제 카테고리 ID", "deliveryInfo":{}, "detailAttribute":{}, "smartstoreChannelProduct":{}}'
+                ></textarea></label
+              ><button id="applyTemplate">현재 후보에 공통 정보 복사</button>
+            </details>
+            <div id="storeMsg" role="status"></div>
+            <button id="back">등록 검토로 이동 →</button>
+          </section>
+        </div>
+        <div hidden id="review">
+          <section>
+            <div class="bar">
+              <h2>추천 상품 검토</h2>
+              <button class="secondary right" id="setup">스토어 설정 →</button>
+            </div>
+            <p id="ready">스토어 설정에서 네이버 연결을 확인하세요.</p>
+            <p>
+              승인한 상품만 실제 판매 상태로 등록됩니다. 사진 사용권과 상품별
+              필수 정보를 확인하세요.
+            </p>
+            <label class="check"
+              ><input id="approveAll" type="checkbox" />등록 가능한 모든 후보의
+              판매 조건 및 필수 정보 검토 완료</label
+            ><button id="publish" disabled>선정 상품 일괄 등록</button>
+            <p id="feedback" role="alert"></p>
+            <div id="results"><p>상품 탐색에서 먼저 검색해 주세요.</p></div>
+          </section>
+        </div>
+      </div>
+    </main>
+    <script>
+      const $ = (id) => document.getElementById(id);
+      let settings,
+        rows = [],
+        catalog = [],
+        picks = new Set(),
+        writeReady = false;
+      const status = $("status");
+      async function api(path, body) {
+        const r = await fetch("/ownerclan/" + path, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Ownerclan-Request": "1",
+          },
+          credentials: "same-origin",
+          body: JSON.stringify(body),
+        });
+        const raw = await r.text();
+        let d;
+        try {
+          d = JSON.parse(raw);
+        } catch {
+          throw Error(`서버 응답 오류 (HTTP ${r.status})`);
+        }
+        if (!r.ok)
+          throw Error(
+            typeof d.detail === "string"
+              ? d.detail
+              : JSON.stringify(d.detail || d),
+          );
+        return d;
+      }
+      function show(logged) {
+        $("nav").hidden = !logged;
+        $("login").hidden = logged;
+        $("dashboard").hidden = !logged;
+        $("logout").hidden = !logged;
+      }
+      $("loginForm").onsubmit = async (e) => {
+        e.preventDefault();
+        try {
+          await api("login", {
+            username: $("username").value,
+            password: $("password").value,
+          });
+          $("password").value = "";
+          $("loginStatus").textContent = "";
+          show(true);
+        } catch (e) {
+          $("loginStatus").textContent = e.message;
+        }
+      };
+      $("logout").onclick = async () => {
+        try {
+          await api("logout", {});
+          location.reload();
+        } catch (e) {
+          status.textContent = e.message;
+        }
+      };
+      fetch("/ownerclan/session", {
+        credentials: "same-origin",
+        cache: "no-store",
+      })
+        .then((r) => r.json())
+        .then((d) => show(d.authenticated === true))
+        .catch(() => show(false));
+      function node(tag, text, parent) {
+        const el = document.createElement(tag);
+        el.textContent = text;
+        parent.append(el);
+        return el;
+      }
 
-const won=v=>v!=null&&Number.isFinite(Number(v))?Number(v).toLocaleString('ko-KR')+'원':'—';
-function renderCatalog(){
- const root=$('catalog');root.replaceChildren();
- let list=catalog.filter(x=>$('filter').value==='all'||($('filter').value==='eligible'&&x.eligible)||($('filter').value==='excluded'&&!x.eligible)||($('filter').value==='picked'&&picks.has(x.key)));
- if($('sort').value==='price')list.sort((a,b)=>(Number(a.price)||Infinity)-(Number(b.price)||Infinity));
- $('catalogCount').textContent=list.length+'개';
- if(!list.length){node('p','표시할 상품이 없습니다.',root);return;}
- for(const x of list){const card=node('div','',root);card.className='product';const im=node('img','',card);im.alt=x.name||'상품 사진';im.loading='lazy';if(/^https:\/\//.test(x.images?.[0]||''))im.src=x.images[0];else im.hidden=true;const tag=node('span',picks.has(x.key)?'추천 TOP '+([...picks].indexOf(x.key)+1)+(x.eligible?'':' · 검토용'):x.eligible?'등록 가능':'등록 조건 확인 필요',card);tag.className='tag '+(x.eligible?'good':'warn');node('h3',x.name||x.key,card);node('small',x.key,card);node('p', '판매 상태: '+({available:'판매 중',discontinued:'단종',soldout:'품절'}[x.status]||x.status||'미확인')+' · 재고: '+(x.options?.map(o=>o.quantity??'미확인').join(', ')||'미확인'),card);node('div',won(x.price),card).className='money';node('p','배송비 '+won(x.shippingFee)+(x.cost!=null?' · 총원가 '+won(x.cost):''),card);if(x.sale!=null)node('p','예상 판매가 '+won(x.sale),card);if(x.reasons?.length)node('small',x.reasons.join(' · '),card);}
-}
-$('filter').onchange=renderCatalog;$('sort').onchange=renderCatalog;
+      const won = (v) =>
+        v != null && Number.isFinite(Number(v))
+          ? Number(v).toLocaleString("ko-KR") + "원"
+          : "—";
+      function renderCatalog() {
+        const root = $("catalog");
+        root.replaceChildren();
+        let list = catalog
+          .filter((x) =>
+            [x.name, x.key]
+              .join(" ")
+              .toLowerCase()
+              .includes($("query").value.trim().toLowerCase()),
+          )
+          .filter(
+            (x) =>
+              ($("filter").value === "saved" && saved.has(x.key)) ||
+              $("filter").value === "all" ||
+              ($("filter").value === "eligible" && x.eligible) ||
+              ($("filter").value === "excluded" && !x.eligible) ||
+              ($("filter").value === "picked" && picks.has(x.key)),
+          );
+        if ($("sort").value === "profit")
+          list.sort(
+            (a, b) =>
+              (b.estimated_profit ?? -Infinity) -
+              (a.estimated_profit ?? -Infinity),
+          );
+        if ($("sort").value === "price")
+          list.sort(
+            (a, b) =>
+              (Number(a.price) || Infinity) - (Number(b.price) || Infinity),
+          );
+        $("catalogCount").textContent = list.length + "개";
+        if (!list.length) {
+          node("p", "표시할 상품이 없습니다.", root);
+          return;
+        }
+        for (const x of list) {
+          const card = node("div", "", root);
+          card.className = "product";
+          const save = node("button", "", card);
+          save.className = "save";
+          save.innerHTML =
+            '<svg width="21" height="21" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/></svg>';
+          save.setAttribute("aria-label", x.name + " 찜");
+          save.setAttribute("aria-pressed", saved.has(x.key));
+          save.onclick = () => {
+            if (saved.has(x.key)) saved.delete(x.key);
+            else saved.add(x.key);
+            save.setAttribute("aria-pressed", saved.has(x.key));
+            if ($("filter").value === "saved") renderCatalog();
+          };
+          const im = node("img", "", card);
+          im.alt = x.name || "상품 사진";
+          im.loading = "lazy";
+          if (/^https:\/\//.test(x.images?.[0] || "")) im.src = x.images[0];
+          else im.hidden = true;
+          const tag = node(
+            "span",
+            picks.has(x.key)
+              ? "추천 TOP " +
+                  ([...picks].indexOf(x.key) + 1) +
+                  (x.eligible ? "" : " · 검토용")
+              : x.eligible
+                ? "등록 가능"
+                : "검토 필요",
+            card,
+          );
+          tag.className = "tag " + (x.eligible ? "good" : "warn");
+          node("h3", x.name || x.key, card);
+          node("small", x.key, card);
+          node(
+            "p",
+            "판매 상태: " +
+              ({ available: "판매 중", discontinued: "단종", soldout: "품절" }[
+                x.status
+              ] ||
+                x.status ||
+                "미확인") +
+              " · 재고: " +
+              (x.options?.map((o) => o.quantity ?? "미확인").join(", ") ||
+                "미확인"),
+            card,
+          );
+          node("div", "도매 " + won(x.price), card).className = "money";
+          node(
+            "p",
+            "배송비 " +
+              won(x.shippingFee) +
+              (x.cost != null ? " · 총원가 " + won(x.cost) : ""),
+            card,
+          );
+          if (x.sale != null)
+            node(
+              "p",
+              "예상 판매가 " +
+                won(x.sale) +
+                " · 건당 예상 이익 " +
+                won(x.estimated_profit),
+              card,
+            );
+          if (x.reasons?.length) node("small", x.reasons.join(" · "), card);
+        }
+      }
+      $("filter").onchange = renderCatalog;
+      $("sort").onchange = renderCatalog;
 
-$('search').onclick=async()=>{ $('search').disabled=true;catalog=[];picks.clear();for(const id of ['scanCount','eligibleCount','pickCount'])$(id).textContent='—';renderCatalog();status.classList.remove('error');$('publish').disabled=true;$('results').replaceChildren();rows=[];status.textContent='기본 상품 검색 및 추천 후보 상세 검증 중 (시간이 걸릴 수 있습니다)...';try{settings={keyword:$('keyword').value};$('approveAll').checked=false;for(const k of ['minimum','maximum','limit','margin','fee','scan_limit'])settings[k]=Number($(k).value);const d=await api('search',settings);catalog=d.catalog||d.items;picks=new Set(d.items.map(x=>x.key));$('scanCount').textContent=d.scanned;$('eligibleCount').textContent=catalog.filter(x=>x.eligible).length;$('pickCount').textContent=d.items.length;renderCatalog();status.textContent=`조회 ${d.scanned}개 / 후보 ${d.items.length}개 / 남은 등록 한도 ${d.remaining}개`+(d.more?' (추가 검색 결과 존재: 전체 최저가 보장 안 됨)':'')+(d.warning?' / 부분 결과: '+d.warning:'')+(d.items.length<settings.limit?' / 요청 수보다 적은 판매 후보':'')+(d.image_hosts?.length?' / 사진 도메인: '+d.image_hosts.join(', '):'');for(const x of d.items){const a=node('article','',$('results'));node('h3',`${rows.length+1}. ${x.name}`,a);const im=node('img','',a);if(/^https:\/\//.test(x.images?.[0]||''))im.src=x.images[0];node('p',`${x.key} | 원가 ${x.cost}원 | 판매가 ${x.sale}원 | 등록 재고 ${x.stock??'미확인'} | 예상 건당 이익 ${Math.floor(x.sale*(1-settings.fee/100)-x.cost)}원`,a);node('p',`공급사 분류: ${x.category?.fullName||''} / 제조사: ${x.production||''} / 원산지: ${x.origin||''}`,a);const previewButton=node('button','홍보 이미지 미리보기',a);const previewImg=node('img','',a);previewImg.className='preview';previewImg.hidden=true;previewButton.onclick=async()=>{previewButton.disabled=true;try{const d=await api('preview',{key:x.key,settings,expected_cost:x.cost,expected_sale:x.sale,metadata:{}});previewImg.src=d.image;previewImg.hidden=false;}catch(e){log.textContent=e.message;}finally{previewButton.disabled=false;}};const ta=node('textarea','',a);ta.placeholder='상품별 검증된 네이버 등록 정보 JSON';ta.value=$('template').value;const label=node('label','사진 사용권, 판매 조건, 가격, 상세 설명 및 필수 정보 확인 완료',a);label.className='check';const cb=node('input','',label);cb.type='checkbox';const log=node('pre','',a);if(!x.eligible){cb.disabled=true;previewButton.disabled=true;log.textContent='검토용 · 실제 등록 보류: '+x.reasons.join(' · ');}rows.push({x,ta,cb,log});}$('publish').disabled=!rows.some(r=>!r.cb.disabled)||!writeReady;}catch(e){status.classList.add('error');status.textContent=e.message;}finally{$('search').disabled=false;}};
-$('publish').onclick=async()=>{const selected=rows.filter(r=>!r.cb.disabled&&($('approveAll').checked||r.cb.checked));if(!selected.length){status.textContent='등록할 상품 승인 필요';return;}if(!confirm(`${selected.length}개 실제 스마트스토어 등록을 진행할까요?`))return;let approved;try{approved=selected.map(r=>{const m=JSON.parse(r.ta.value),a=m.detailAttribute;if(!m.leafCategoryId||!m.deliveryInfo||!m.smartstoreChannelProduct||!a||!a.productInfoProvidedNotice||!Object.keys(a.productInfoProvidedNotice).length||!a.originAreaInfo||!Object.keys(a.originAreaInfo).length||!a.afterServiceInfo||!Object.keys(a.afterServiceInfo).length||typeof a.minorPurchasable!=='boolean')throw Error(r.x.key+' 필수 등록 정보 미완성');return {r,metadata:m};});}catch(e){status.textContent='메타데이터 JSON 오류: '+e.message;return;}$('publish').disabled=true;$('search').disabled=true;try{for(const {r,metadata} of approved){try{const d=await api('publish',{key:r.x.key,settings,approved:true,expected_cost:r.x.cost,expected_sale:r.x.sale,metadata});r.log.textContent='등록 완료: '+JSON.stringify(d);r.cb.checked=false;r.cb.disabled=true;}catch(e){r.log.textContent='실패/중단: '+e.message+' (등록 시도 기록 확인 후 재시도)';break;}}}finally{$('search').disabled=false;$('publish').disabled=!writeReady;}};
+      $("find").onsubmit = async (ev) => {
+        ev.preventDefault();
+        if ($("search").disabled) return;
+        if (
+          !$("keyword").value.trim() ||
+          +$("minimum").value > +$("maximum").value
+        ) {
+          status.textContent = "키워드와 도매가 범위를 확인하세요.";
+          return;
+        }
+        if (
+          rows.some((r) => r.cb.checked || r.ta.value.trim()) &&
+          !confirm(
+            "새로 검색하면 기존 후보의 등록 입력 내용이 사라집니다. 계속할까요?",
+          )
+        )
+          return;
+        $("comparison").hidden = true;
+        $("query").value = "";
+        $("filter").value = "all";
+        $("num").textContent = "";
+        $("feedback").textContent = "";
+        $("results").textContent = "검색 중…";
+        $("search").disabled = true;
+        catalog = [];
+        picks.clear();
+        for (const id of ["scanCount", "eligibleCount", "pickCount"])
+          $(id).textContent = "—";
+        renderCatalog();
+        status.classList.remove("error");
+        $("publish").disabled = true;
+        $("results").replaceChildren();
+        rows = [];
+        status.textContent =
+          "기본 상품 검색 및 추천 후보 상세 검증 중 (시간이 걸릴 수 있습니다)...";
+        try {
+          settings = { keyword: $("keyword").value.trim() };
+          $("approveAll").checked = false;
+          for (const k of ["minimum", "maximum", "limit", "scan_limit"])
+            settings[k] = Number($(k).value);
+          const d = await api("search", settings);
+          catalog = d.catalog || d.items;
+          picks = new Set(d.items.map((x) => x.key));
+          $("scanCount").textContent = d.scanned;
+          $("eligibleCount").textContent = catalog.filter(
+            (x) => x.eligible,
+          ).length;
+          $("pickCount").textContent = d.items.length;
+          renderCatalog();
+          status.textContent =
+            `조회 ${d.scanned}개 / 후보 ${d.items.length}개 / 남은 등록 한도 ${d.remaining}개` +
+            (d.more
+              ? " (추가 검색 결과 존재: 전체 시장 최적 이익 보장 안 됨)"
+              : "") +
+            (d.warning ? " / 부분 결과: " + d.warning : "") +
+            (d.items.length < settings.limit
+              ? " / 원하는 수보다 후보가 적음"
+              : "") +
+            (d.image_hosts?.length
+              ? " / 사진 도메인: " + d.image_hosts.join(", ")
+              : "");
+          $("results").textContent = d.items.length
+            ? ""
+            : "추천 후보가 없습니다.";
+          remember(settings.keyword);
+          $("num").textContent = d.items.length;
+          for (const x of d.items) {
+            const a = node("article", "", $("results"));
+            a.id = "pick" + rows.length;
+            node("h3", `${rows.length + 1}. ${x.name}`, a);
+            const im = node("img", "", a);
+            if (/^https:\/\//.test(x.images?.[0] || "")) im.src = x.images[0];
+            node(
+              "p",
+              `${x.key} | 원가 ${x.cost}원 | 판매가 ${x.sale}원 | 등록 재고 ${x.stock ?? "미확인"} | 예상 건당 이익 ${x.estimated_profit}원 (${x.price_basis === "supplier_fixed" ? "공급사 지정가" : "원가 기반 추정"})`,
+              a,
+            );
+            node(
+              "p",
+              `공급사 분류: ${x.category?.fullName || ""} / 제조사: ${x.production || ""} / 원산지: ${x.origin || ""}`,
+              a,
+            );
+            const previewButton = node("button", "공급사 상세 이미지 보기", a);
+            const detailPanel = node("div", "", a);
+            detailPanel.className = "detail-preview";
+            detailPanel.hidden = true;
+            previewButton.onclick = async () => {
+              if (!detailPanel.hidden && detailPanel.dataset.loaded === "1") {
+                detailPanel.hidden = true;
+                previewButton.textContent = "공급사 상세 이미지 보기";
+                return;
+              }
+              if (detailPanel.dataset.loaded === "1") {
+                detailPanel.hidden = false;
+                previewButton.textContent = "상세 이미지 접기";
+                return;
+              }
+              previewButton.disabled = true;
+              detailPanel.hidden = false;
+              detailPanel.replaceChildren();
+              node(
+                "p",
+                "공급사 상품 상세페이지에서 이미지를 불러오는 중...",
+                detailPanel,
+              );
+              try {
+                const d = await api("preview", {
+                  key: x.key,
+                  settings,
+                  expected_cost: x.cost,
+                  expected_sale: x.sale,
+                  metadata: {},
+                });
+                detailPanel.replaceChildren();
+                const info = node(
+                  "div",
+                  `원본 상세 이미지 ${d.images.length}장` +
+                    (d.omitted ? ` · 불러올 수 없는 주소 ${d.omitted}개` : ""),
+                  detailPanel,
+                );
+                info.className = "detail-status";
+                if (!d.images.length)
+                  node(
+                    "p",
+                    d.has_detail
+                      ? "공급사 상세 설명에 표시 가능한 이미지가 없습니다. 원본 상품 정보를 확인하세요."
+                      : "공급사 상세 설명이 제공되지 않았습니다.",
+                    detailPanel,
+                  );
+                for (const [idx, url] of d.images.entries()) {
+                  const fig = node("figure", "", detailPanel);
+                  const im = node("img", "", fig);
+                  im.className = "detail-image";
+                  im.alt = `공급사 상품 상세 이미지 ${idx + 1}`;
+                  im.loading = "lazy";
+                  im.referrerPolicy = "no-referrer";
+                  im.onerror = () => {
+                    im.hidden = true;
+                    node(
+                      "figcaption",
+                      `이미지 ${idx + 1} 로딩 실패 — 공급사 원본 확인 필요`,
+                      fig,
+                    );
+                  };
+                  im.src = url;
+                }
+                detailPanel.dataset.loaded = "1";
+                previewButton.textContent = "상세 이미지 접기";
+              } catch (e) {
+                detailPanel.replaceChildren();
+                node("p", e.message, detailPanel);
+              } finally {
+                previewButton.disabled = false;
+              }
+            };
+            const ta = node("textarea", "", a);
+            ta.placeholder = "상품별 검증된 네이버 등록 정보 JSON";
+            ta.value = $("template").value;
+            const label = node(
+              "label",
+              "사진 사용권, 판매 조건, 가격, 상세 설명 및 필수 정보 확인 완료",
+              a,
+            );
+            label.className = "check";
+            const cb = node("input", "", label);
+            cb.type = "checkbox";
+            const log = node("pre", "", a);
+            if (!x.eligible) {
+              cb.disabled = true;
+              log.textContent =
+                "검토용 · 실제 등록 보류: " + x.reasons.join(" · ");
+            }
+            ta.oninput = () => {
+              cb.checked = false;
+              $("approveAll").checked = false;
+            };
+            rows.push({ x, ta, cb, log });
+          }
+          compare();
+          $("publish").disabled =
+            !rows.some((r) => !r.cb.disabled) || !writeReady;
+        } catch (e) {
+          $("results").textContent = "검색에 실패했습니다.";
+          status.classList.add("error");
+          status.textContent = e.message;
+        } finally {
+          $("search").disabled = false;
+        }
+      };
+      $("publish").onclick = async () => {
+        const selected = rows.filter(
+          (r) => !r.cb.disabled && ($("approveAll").checked || r.cb.checked),
+        );
+        if (!selected.length) {
+          $("feedback").textContent = "등록할 상품 승인 필요";
+          return;
+        }
+        if (
+          !confirm(`${selected.length}개 실제 스마트스토어 등록을 진행할까요?`)
+        )
+          return;
+        let approved;
+        try {
+          approved = selected.map((r) => {
+            const m = JSON.parse(r.ta.value),
+              a = m.detailAttribute;
+            if (
+              !m.leafCategoryId ||
+              !m.deliveryInfo ||
+              !m.smartstoreChannelProduct ||
+              !a ||
+              !a.productInfoProvidedNotice ||
+              !Object.keys(a.productInfoProvidedNotice).length ||
+              !a.originAreaInfo ||
+              !Object.keys(a.originAreaInfo).length ||
+              !a.afterServiceInfo ||
+              !Object.keys(a.afterServiceInfo).length ||
+              typeof a.minorPurchasable !== "boolean"
+            )
+              throw Error(r.x.key + " 필수 등록 정보 미완성");
+            return { r, metadata: m };
+          });
+        } catch (e) {
+          $("feedback").textContent = "메타데이터 JSON 오류: " + e.message;
+          return;
+        }
+        $("publish").disabled = true;
+        $("search").disabled = true;
+        $("dashboard").inert = true;
+        $("feedback").textContent = "등록 중…";
+        try {
+          for (const { r, metadata } of approved) {
+            try {
+              const d = await api("publish", {
+                key: r.x.key,
+                settings,
+                approved: true,
+                expected_cost: r.x.cost,
+                expected_sale: r.x.sale,
+                metadata,
+              });
+              r.log.textContent = "등록 완료: " + JSON.stringify(d);
+              r.cb.checked = false;
+              r.cb.disabled = true;
+            } catch (e) {
+              r.log.textContent =
+                "실패/중단: " + e.message + " (등록 시도 기록 확인 후 재시도)";
+              break;
+            }
+          }
+        } finally {
+          $("dashboard").inert = false;
+          $("feedback").textContent = "상품별 등록 결과를 확인하세요.";
+          $("approveAll").checked = false;
+          $("search").disabled = false;
+          $("publish").disabled =
+            !writeReady || !rows.some((r) => !r.cb.disabled);
+        }
+      };
 
-$('naverCheck').onclick=async()=>{try{const d=await api('naver/status',{});writeReady=d.writes&&d.persistent;$('storeCount').textContent=d.total??'—';$('publish').disabled=!writeReady||!rows.some(r=>!r.cb.disabled);$('naverStatus').textContent=`연결 정상 | 기존 상품 ${d.total??'확인 필요'}개 | 등록 ${d.writes?'활성':'비활성'} | 영속 DB ${d.persistent?'설정됨':'미설정'}`;}catch(e){$('naverStatus').textContent=e.message;}};
-$('catSearch').onclick=async()=>{try{const d=await api('naver/categories',{keyword:$('catKeyword').value});$('catStatus').textContent=d.items.map(x=>`${x.id} | ${x.wholeCategoryName}`).join('\n')||'검색 결과 없음';}catch(e){$('catStatus').textContent=e.message;}};
-$('applyTemplate').onclick=()=>{try{JSON.parse($('template').value);if(confirm('공통 설정을 모든 후보에 복사할까요? 상품별 필수 정보는 다시 확인하세요.'))rows.forEach(r=>{r.ta.value=$('template').value;r.cb.checked=false;});$('approveAll').checked=false;}catch(e){status.textContent='공통 JSON 오류: '+e.message;}};
-$('noticeSearch').onclick=async()=>{try{const d=await api('naver/notice',{type:$('noticeType').value});$('noticeStatus').textContent=JSON.stringify(d,null,2);}catch(e){$('noticeStatus').textContent=e.message;}};
-$('history').onclick=async()=>{try{const d=await api('history',{});$('historyStatus').textContent=JSON.stringify(d,null,2);}catch(e){$('historyStatus').textContent=e.message;}};
-$('referenceLoad').onclick=async()=>{try{const d=await api('naver/template',{originProductNo:$('referenceNo').value});$('template').value=JSON.stringify(d.template,null,2);$('referenceStatus').textContent='참고 상품: '+d.referenceName+' / 배송·AS 정보만 불러왔습니다. 실제 공급사 배송·반품 조건, 상품별 원산지 및 고시 정보를 확인하세요.';}catch(e){$('referenceStatus').textContent=e.message;}};
-</script></html>
+      $("naverCheck").onclick = async () => {
+        try {
+          const d = await api("naver/status", {});
+          writeReady = d.writes && d.persistent;
+          $("ready").textContent = writeReady
+            ? "연결 확인 완료 · 실제 등록이 활성화되어 있습니다."
+            : "실제 등록이 비활성 상태입니다. 스토어 설정을 확인하세요.";
+          $("storeCount").textContent = d.total ?? "—";
+          $("publish").disabled =
+            !writeReady || !rows.some((r) => !r.cb.disabled);
+          $("naverStatus").textContent =
+            `연결 정상 | 기존 상품 ${d.total ?? "확인 필요"}개 | 등록 ${d.writes ? "활성" : "비활성"} | 영속 DB ${d.persistent ? "설정됨" : "미설정"}`;
+        } catch (e) {
+          writeReady = false;
+          $("publish").disabled = true;
+          $("ready").textContent = "연결을 다시 확인하세요.";
+          $("naverStatus").textContent = e.message;
+        }
+      };
+      $("catSearch").onclick = async () => {
+        try {
+          const d = await api("naver/categories", {
+            keyword: $("catKeyword").value,
+          });
+          $("catStatus").textContent =
+            d.items.map((x) => `${x.id} | ${x.wholeCategoryName}`).join("\n") ||
+            "검색 결과 없음";
+        } catch (e) {
+          $("catStatus").textContent = e.message;
+        }
+      };
+      $("applyTemplate").onclick = () => {
+        try {
+          JSON.parse($("template").value);
+          if (
+            confirm(
+              "공통 설정을 모든 후보에 복사할까요? 상품별 필수 정보는 다시 확인하세요.",
+            )
+          )
+            rows.forEach((r) => {
+              r.ta.value = $("template").value;
+              r.cb.checked = false;
+            });
+          $("approveAll").checked = false;
+        } catch (e) {
+          $("storeMsg").textContent = "공통 JSON 오류: " + e.message;
+        }
+      };
+      $("noticeSearch").onclick = async () => {
+        try {
+          const d = await api("naver/notice", { type: $("noticeType").value });
+          $("noticeStatus").textContent = JSON.stringify(d, null, 2);
+        } catch (e) {
+          $("noticeStatus").textContent = e.message;
+        }
+      };
+      $("history").onclick = async () => {
+        try {
+          const d = await api("history", {});
+          $("historyStatus").textContent = JSON.stringify(d, null, 2);
+        } catch (e) {
+          $("historyStatus").textContent = e.message;
+        }
+      };
+      $("referenceLoad").onclick = async () => {
+        try {
+          const d = await api("naver/template", {
+            originProductNo: $("referenceNo").value,
+          });
+          $("template").value = JSON.stringify(d.template, null, 2);
+          $("referenceStatus").textContent =
+            "참고 상품: " +
+            d.referenceName +
+            " / 배송·AS 정보만 불러왔습니다. 실제 공급사 배송·반품 조건, 상품별 원산지 및 고시 정보를 확인하세요.";
+        } catch (e) {
+          $("referenceStatus").textContent = e.message;
+        }
+      };
+      const saved = new Set(),
+        recent = [];
+      function page(id) {
+        for (const btn of document.querySelectorAll("nav button")) {
+          const active = btn.dataset.page === id;
+          btn.setAttribute("aria-current", active);
+          $(btn.dataset.page).hidden = !active;
+        }
+        window.scrollTo(0, 0);
+      }
+      for (const btn of document.querySelectorAll("nav button"))
+        btn.onclick = () => page(btn.dataset.page);
+      $("setup").onclick = () => page("store");
+      $("back").onclick = () => page("review");
+      $("query").oninput = renderCatalog;
+      function remember(key) {
+        if (key) {
+          const i = recent.indexOf(key);
+          if (i >= 0) recent.splice(i, 1);
+          recent.unshift(key);
+          recent.length = Math.min(5, recent.length);
+        }
+        const root = $("recent");
+        root.replaceChildren();
+        node("small", recent.length ? "최근 검색" : "예시 키워드", root);
+        for (const term of recent.length
+          ? recent
+          : ["방한 장갑", "수면 양말", "텀블러", "데스크 매트"]) {
+          const btn = node("button", term, root);
+          btn.className = "chip";
+          btn.onclick = () => {
+            $("keyword").value = term;
+            $("keyword").focus();
+          };
+        }
+      }
+      remember();
+      const spend = () => Math.max(0, Math.floor($("ad").valueAsNumber || 0));
+      function compare() {
+        const root = $("compare");
+        root.replaceChildren();
+        $("comparison").hidden = !rows.length;
+        $("compTitle").textContent =
+          settings.keyword + " · 추천 " + rows.length + "개";
+        const max = Math.max(
+          1,
+          ...rows.map((r) => r.x.estimated_profit - spend()),
+        );
+        rows.forEach(({ x }, i) => {
+          const line = node("div", "", root);
+          line.className = "line";
+          node("b", String(i + 1).padStart(2, "0"), line);
+          const title = node("span", x.name || x.key, line);
+          if (!x.eligible) node("small", "검토용", title);
+          const profit = x.estimated_profit - spend();
+          const track = node("div", "", title);
+          track.className = "track";
+          node("div", "", track).style.width =
+            Math.max(0, profit / max) * 100 + "%";
+          for (const [label, v] of [
+            ["판매가", x.sale],
+            ["광고비 한도", x.estimated_profit],
+            ["예상 잔액", profit],
+          ]) {
+            const cell = node("span", "", line);
+            node("small", label, cell);
+            node("b", won(v), cell).className = v < 0 ? "loss" : "";
+          }
+          const btn = node("button", "검토 →", line);
+          btn.className = "secondary";
+          btn.onclick = () => {
+            page("review");
+            $("pick" + i).scrollIntoView({ block: "start" });
+          };
+        });
+      }
+      $("ad").oninput = compare;
+      $("ad").onchange = () => {
+        $("ad").value = spend();
+        compare();
+      };
+      $("csv").onclick = () => {
+        const data = [
+          [
+            "상품코드",
+            "상품명",
+            "도매가",
+            "배송비",
+            "예상 판매가",
+            "광고비 한도",
+            "주문당 광고비",
+            "예상 잔액",
+            "검증 결과",
+          ],
+          ...rows.map(({ x }) => [
+            x.key,
+            x.name,
+            x.price,
+            x.shippingFee,
+            x.sale,
+            x.estimated_profit,
+            spend(),
+            x.estimated_profit - spend(),
+            x.eligible ? "등록 가능" : "검토 필요",
+          ]),
+        ];
+        const quote = (v) => {
+          let t = String(v ?? "");
+          if (typeof v === "string" && /^\s*[=+@\-\t\r]/.test(t)) t = "'" + t;
+          return '"' + t.replaceAll('"', '""') + '"';
+        };
+        const url = URL.createObjectURL(
+          new Blob(
+            [
+              "\ufeff",
+              data.map((row) => row.map(quote).join(",")).join("\r\n"),
+            ],
+            { type: "text/csv;charset=utf-8" },
+          ),
+        );
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "Picklab-추천상품.csv";
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 3000);
+      };
+    </script>
+  </body>
+</html>
