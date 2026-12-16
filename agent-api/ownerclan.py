@@ -216,6 +216,30 @@ class Publish(BaseModel):
     metadata:dict
 
 
+def assess(raw,s):
+    x=eligible(raw,s.minimum,s.maximum,s.margin,s.fee)
+    rec=recommendation(raw,s);reasons=[]
+    if not x:
+        if raw.get('status')!='available': reasons.append('판매 상태: '+str(raw.get('status')))
+        if raw.get('openmarketSellable') is not True: reasons.append('오픈마켓 판매 불가/미확인')
+        if raw.get('adultOnly') is not False: reasons.append('성인 제한/미확인')
+        if raw.get('returnable') is not True: reasons.append('반품 불가/미확인')
+        opts=raw.get('options') or []
+        if len(opts)!=1 or (opts and opts[0].get('optionAttributes')): reasons.append('옵션 상품')
+        if not opts or any(not str(o.get('quantity','')).isdigit() or int(o['quantity'])<1 for o in opts): reasons.append('재고 원본: '+str([o.get('quantity') for o in opts]))
+        if not raw.get('images'): reasons.append('사진 없음')
+        if rec and rec['estimated_profit']<0: reasons.append('공급사 지정가 기준 예상 손실')
+        if not reasons: reasons.append('가격·배송비·판매가 정책 또는 데이터 검증 실패')
+    ready=bool(x and rec)
+    return x,rec,reasons,ready
+
+def persistent():
+    path=os.getenv('OWNERCLAN_DB_PATH','/tmp/ownerclan.db')
+    return bool(os.getenv('OWNERCLAN_DATABASE_URL') or (os.getenv('OWNERCLAN_PERSISTENT_DISK')=='1' and Path(path).is_absolute() and not path.startswith('/tmp/')))
+
+def naver_guard():
+    return os.getenv('OWNERCLAN_NAVER_GUARD')=='1'
+
 @contextmanager
 def ledger(write=False):
     dsn=os.getenv('OWNERCLAN_DATABASE_URL','')
@@ -227,7 +251,7 @@ def ledger(write=False):
             yield c, '%s', 'ownerclan_registrations'
     else:
         path=os.getenv('OWNERCLAN_DB_PATH','/tmp/ownerclan.db')
-        if write and (os.getenv('OWNERCLAN_PERSISTENT_DISK')!='1' or path.startswith('/tmp/') or not Path(path).is_absolute()):
+        if write and not (persistent() or naver_guard()):
             raise HTTPException(503,'영속 DB 설정 필요: OWNERCLAN_DATABASE_URL 또는 실제 영속 디스크')
         c=sqlite3.connect(path,timeout=15)
         try:
@@ -459,20 +483,7 @@ def make_router(commerce_token,commerce):
             if issue:
                 inspected[key]=dict(raw,eligible=False,reasons=[issue],excluded=True)
                 continue
-            x=eligible(raw,s.minimum,s.maximum,s.margin,s.fee)
-            rec=recommendation(raw,s);reasons=[]
-            if not x:
-                if raw.get('status')!='available': reasons.append('판매 상태: '+str(raw.get('status')))
-                if raw.get('openmarketSellable') is not True: reasons.append('오픈마켓 판매 불가/미확인')
-                if raw.get('adultOnly') is not False: reasons.append('성인 제한/미확인')
-                if raw.get('returnable') is not True: reasons.append('반품 불가/미확인')
-                opts=raw.get('options') or []
-                if len(opts)!=1 or (opts and opts[0].get('optionAttributes')): reasons.append('옵션 상품')
-                if not opts or any(not str(o.get('quantity','')).isdigit() or int(o['quantity'])<1 for o in opts): reasons.append('재고 원본: '+str([o.get('quantity') for o in opts]))
-                if not raw.get('images'): reasons.append('사진 없음')
-                if rec and rec['estimated_profit']<0: reasons.append('공급사 지정가 기준 예상 손실')
-                if not reasons: reasons.append('가격·배송비·판매가 정책 또는 데이터 검증 실패')
-            ready=bool(x and rec)
+            x,rec,reasons,ready=assess(raw,s)
             inspected[key]=dict(x or rec or raw,eligible=ready,reasons=reasons,excluded=False,checked=True)
             if ready: verified.append(inspected[key])
         # Keep optional review slots separate from confirmed stock.
@@ -496,7 +507,7 @@ def make_router(commerce_token,commerce):
     @r.post('/naver/status')
     def naver_status():
         data=naver('POST','/v1/products/search',json={'page':1,'size':1})
-        return {'connected':True,'total':data.get('totalElements') if isinstance(data,dict) else None,'writes':os.getenv('OWNERCLAN_ENABLE_WRITES')=='1','persistent':bool(os.getenv('OWNERCLAN_DATABASE_URL') or os.getenv('OWNERCLAN_PERSISTENT_DISK')=='1')}
+        return {'connected':True,'total':data.get('totalElements') if isinstance(data,dict) else None,'writes':os.getenv('OWNERCLAN_ENABLE_WRITES')=='1','persistent':persistent(),'guard':naver_guard()}
     @r.post('/naver/categories')
     def categories(body:dict):
         keyword=str(body.get('keyword','')).strip().lower()
@@ -526,6 +537,18 @@ def make_router(commerce_token,commerce):
         with ledger() as (c,ph,table):
             rows=c.execute(f'SELECT key,state,result FROM {table} ORDER BY key').fetchall()
         return {'items':[{'key':k,'state':state,'result':json.loads(res) if res else None} for k,state,res in rows], 'remaining':100-len(rows)}
+    @r.post('/recheck')
+    def recheck(p:Publish):
+        if p.key in used_keys(): raise HTTPException(409,'이미 등록 또는 시도한 상품입니다. 등록 기록을 확인하세요.')
+        raw=gql('query { item(key: '+json.dumps(p.key)+') { '+FIELDS+' } }',token())['item']
+        if not isinstance(raw,dict) or raw.get('key')!=p.key: raise HTTPException(502,'상품 정보 불일치')
+        raw=normalize_images(raw)
+        issue=mismatch(raw,p.settings.keyword)
+        if issue: raise HTTPException(409,issue)
+        x,rec,reasons,ready=assess(raw,p.settings)
+        if not ready: raise HTTPException(409,' · '.join(reasons) or '판매 조건 미충족')
+        return dict(x,eligible=True,reasons=[])
+
     @r.post('/preview')
     def preview(p:Publish):
         raw=gql('query { item(key: '+json.dumps(p.key)+') { key name content } }',token())['item']
@@ -539,7 +562,13 @@ def make_router(commerce_token,commerce):
         with ledger(True) as (c,ph,table):
             if c.execute(f'SELECT COUNT(*) FROM {table}').fetchone()[0]>=100: raise HTTPException(409,'누적 100개 제한')
             if c.execute(f'SELECT 1 FROM {table} WHERE key={ph}',(p.key,)).fetchone(): raise HTTPException(409,'이미 등록 또는 시도한 상품')
-        t=token(); x=eligible(gql('query { item(key: '+json.dumps(p.key)+') { '+FIELDS+' content } }',t)['item'],p.settings.minimum,p.settings.maximum,p.settings.margin,p.settings.fee)
+        if naver_guard():
+            existing=naver('POST','/v1/products/search',json=dict(searchKeywordType='SELLER_CODE',sellerManagementCode='OC_'+p.key,page=1,size=1))
+            if not isinstance(existing,dict) or type(existing.get('totalElements')) is not int or existing.get('totalElements')!=0 or existing.get('contents'):
+                raise HTTPException(409,'네이버에 동일 코드 상품이 있거나 중복 확인이 불가능합니다. 판매자 관리코드 OC_'+p.key+' 확인 필요')
+        t=token(); raw=gql('query { item(key: '+json.dumps(p.key)+') { '+FIELDS+' content } }',t)['item']
+        if not isinstance(raw,dict) or raw.get('key')!=p.key: raise HTTPException(409,'상품 코드 불일치')
+        x=eligible(raw,p.settings.minimum,p.settings.maximum,p.settings.margin,p.settings.fee)
         if x and mismatch(x,p.settings.keyword): raise HTTPException(409,'상품명·구성이 검색 조건과 다릅니다. 다시 검색하세요.')
         if not x or x['cost']!=p.expected_cost or x['sale']!=p.expected_sale: raise HTTPException(409,'상품 상태/가격 변경: 다시 검색 및 승인')
         if x.get('fixedPrice') and float(x['fixedPrice'])!=x['sale']: raise HTTPException(400,'소비자 준수 가격이 계산 판매가와 다릅니다. 가격 정책 확인 필요')
@@ -575,6 +604,20 @@ def make_router(commerce_token,commerce):
         result=naver('POST','/v2/products',json=payload)
         complete(p.key,result); return result
     combined=APIRouter()
+    from fastapi.responses import FileResponse
+    @combined.get('/ownerclan/engine-v14.js',include_in_schema=False)
+    def model_worker():
+        return FileResponse(Path(__file__).with_name('engine-v14.js'),media_type='text/javascript')
+    @combined.get('/ownerclan/webllm-0289.js',include_in_schema=False)
+    def model_runtime():
+        return FileResponse(Path(__file__).with_name('webllm-0289.js'),media_type='text/javascript')
+    def asset(name,mime):
+        def serve_asset():
+            return FileResponse(Path(__file__).with_name(name),media_type=mime)
+        combined.add_api_route('/ownerclan/'+name,serve_asset,methods=['GET'],include_in_schema=False)
+    for filename in ['cpu-v14.js','transformers-v14.js','ort-wasm-simd-threaded.jsep.mjs']:
+        asset(filename,'text/javascript')
+    asset('ort-wasm-simd-threaded.jsep.wasm','application/wasm')
     combined.include_router(auth_router)
     combined.include_router(r)
     return combined

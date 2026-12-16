@@ -211,4 +211,30 @@ class OfflineTests(unittest.TestCase):
     def test_no_related_in_local_pool(self):
         d=self.auto_search([item(1),dict(item(2),name='장갑 전용 거치대')],limit=2,local_ai=True)
         self.assertEqual([x['key'] for x in d['pool']],['W000001'])
+    def test_recheck_read_only(self):
+        x=item(1)
+        req=dict(key=x['key'],settings=SETTINGS,expected_cost=1,expected_sale=1,metadata={})
+        with patch.object(oc,'gql',return_value={'item':x}),patch.object(oc.requests,'request') as write:
+            res=self.client.post('/ownerclan/recheck',json=req)
+            self.assertEqual(res.status_code,200,res.text)
+            self.assertEqual(res.json()['stock'],10)
+            x['options'][0]['quantity']=0
+            self.assertEqual(self.client.post('/ownerclan/recheck',json=req).status_code,409)
+            write.assert_not_called()
+    def test_naver_guard_blocks_duplicate_and_unknown(self):
+        req=dict(key='W300',settings=SETTINGS,approved=True,expected_cost=10,expected_sale=20,metadata={})
+        with patch.dict(os.environ,{'OWNERCLAN_PERSISTENT_DISK':'0','OWNERCLAN_NAVER_GUARD':'1'}),patch.object(oc,'gql') as gql:
+            for data in ({'totalElements':1},{},{'totalElements':0,'contents':[{}]}):
+                with patch.object(oc.requests,'request') as n:
+                    n.return_value.ok=True
+                    n.return_value.json.return_value=data
+                    r=self.client.post('/ownerclan/publish',json=req)
+                    self.assertEqual(r.status_code,409,r.text)
+                    self.assertEqual(n.call_args.kwargs['json']['sellerManagementCode'],'OC_W300')
+            gql.assert_not_called()
+    def test_model_files(self):
+        for f in ('engine-v14.js','cpu-v14.js','transformers-v14.js','webllm-0289.js','ort-wasm-simd-threaded.jsep.mjs','ort-wasm-simd-threaded.jsep.wasm'):
+            with self.client.stream('GET','/ownerclan/'+f) as r:
+                self.assertEqual(r.status_code,200)
+                self.assertIn('wasm' if f.endswith('wasm') else 'javascript',r.headers['content-type'])
 if __name__=='__main__':unittest.main()
