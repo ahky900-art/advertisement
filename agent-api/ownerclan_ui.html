@@ -1830,7 +1830,7 @@
             try {
               const payload = {key:r.x.key, settings, approved:true, expected_cost:r.x.cost, expected_sale:r.x.sale, metadata, ai_answers:{}};
               let d, rateRetried=false;
-              for (let attempt=0; attempt<4; attempt++) {
+              for (let attempt=0; attempt<7; attempt++) {
                 try { d=await api("publish",payload); break; }
                 catch(e) {
                   if(e.status===429 && !rateRetried && e.retryAfter<=90) {
@@ -1841,7 +1841,7 @@
                     attempt--; continue;
                   }
                   let task; try { task=JSON.parse(e.message); } catch { throw e; }
-                  if (!task.ai_stage || attempt===3) throw e;
+                  if (!task.ai_stage || attempt===6) throw e;
                   r.log.textContent="무료 로컬 AI 등록 정보 분석 중…";
                   if (!active) { if(worker) stopAI("등록 AI 재시작"); await startModel(!navigator.gpu || !isSecureContext); }
                   if (!active) throw Error("무료 AI 모델 초기화 실패");
