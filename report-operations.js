@@ -91,7 +91,7 @@ $('rpPrefill').addEventListener('click',()=>{
  for(const [k,v] of Object.entries({orders:S.orders})){
   const e=$('rpForm').querySelector('[data-rp="'+k+'"]');if(e)e.value=v;
  }
- $('rpSource').value='smartstore_export';say('11.14–12.13 유효 결제 건수를 불러왔습니다. 비공개 보고서에서 정산·원가·광고비를 확인하고 직접 입력하세요. 광고 기간은 별도입니다.');
+ $('rpSource').value='smartstore_export';say(''+S.salesPeriod+' 유효 결제 건수를 불러왔습니다. 비공개 보고서에서 정산·원가·광고비를 확인하고 직접 입력하세요. 광고 기간은 별도입니다.');
 });
 async function call(path,opts={}){
  if(!state.token)throw Error('판매자 토큰을 입력하고 기록 불러오기를 실행하세요.');
@@ -140,7 +140,7 @@ function renderRubric(r,unavailable=false){
  totals.innerHTML='<div class="rps-score"><small>평가 진척도</small><b>'+points.toFixed(1)+' <span>/ 100</span></b><small>7개 평가항목 · 실제 결과 확인</small></div>'+
  '<div><small>충족 점검</small><b>'+nDone+' / '+nTotal+'</b><small>배점 가중 계산</small></div>'+
  '<div><small>판매 목표 (묶음 환산)</small><b>'+S.salesUnits+' / 100개</b><small>잔여 '+S.sprint.remaining+'개 · 유효 결제 '+S.orders+'건</small></div>';
- status.textContent='12.14 구매확정·원가 검증 반영 · 서버 '+(unavailable?'미조회':'조회됨');
+ status.textContent=S.reportDate+' 자체 점검 · '+(S.isLocalDraft?'로컬 수정본':(unavailable?'정적 공개본':'서버 조회됨'));
  target.innerHTML='<div class="rps-head"><span>평가 항목 / 배점</span><span>진척도</span><span>확인된 결과 · 데이터</span><span>남은 검증 및 보완</span></div>'+S.rubric.map(ev=>{
   const q=rubric.find(x=>x.id===ev.id),action=rubricAction[ev.id],a=ev.checks[0],b=ev.checks[1],pct=Math.round(a/b*100);
   const pendingServer=unavailable?[]:q.checks.filter(([label,fn])=>!Boolean(fn(r))).map(([label])=>label);
@@ -252,8 +252,8 @@ function viewAssessment(id){
 }
 function renderSnapshotDetails(){
  const max=Math.max(...S.weeks.map(x=>x.orders));
- $('rpWeeks').innerHTML=S.weeks.map(w=>'<div class="rp-w"><span>'+w.orders+'건</span><i style="height:'+Math.max(3,w.orders/max*70)+'px"></i><span>'+esc(w.label)+'</span></div>').join('')+'<small>누적 유효 결제 기준 · 마감 판매 수량은 번들 환산 7개</small>';
- $('rpIterations').innerHTML=S.iterations.map((x,i)=>'<div class="rp-row"><span>'+esc(x)+'</span><b>'+String(i+1)+'</b></div>').join('')+'<p>확대 후 견과·크리스피롤·커피 각 유효 판매 1건, 총 3건(유효 결제 6건 기준 50%). 12.01–03 유효 0건 → 12.04–06 1건 → 12.07–09 2건. 신규 고유 고객수 및 광고 인과효과는 별도.</p><a href="https://github.com/ahky900-art/advertisement/blob/main/docs/FUNNEL_MEASUREMENT_TEMPLATE.csv" target="_blank" rel="noopener">전후 측정 양식</a>';
+ $('rpWeeks').innerHTML=S.weeks.map(w=>'<div class="rp-w"><span>'+w.orders+'건</span><i style="height:'+Math.max(3,w.orders/max*70)+'px"></i><span>'+esc(w.label)+'</span></div>').join('')+'<small>누적 유효 결제 기준 · 마감 판매 수량은 번들 환산 '+S.salesUnits+'개</small>';
+ $('rpIterations').innerHTML=S.iterations.map((x,i)=>'<div class="rp-row"><span>'+esc(x)+'</span><b>'+String(i+1)+'</b></div>').join('')+'<p>'+esc(S.iterationNote||'')+'</p><a href="https://github.com/ahky900-art/advertisement/blob/main/docs/FUNNEL_MEASUREMENT_TEMPLATE.csv" target="_blank" rel="noopener">전후 측정 양식</a>';
  $('rpAdMetrics').innerHTML='<div class="rp-row"><span>보고서 API 기간</span><b>'+esc(S.ads.period)+'</b></div><div class="rp-row"><span>노출 / 클릭</span><b>'+fmt(S.ads.impressions)+' / '+fmt(S.ads.clicks)+'</b></div><div class="rp-row"><span>CTR / 광고 전환</span><b>'+pct(S.ads.clicks,S.ads.impressions)+' / '+S.ads.conversions+'건</b></div><small>검색광고 API 4개 그룹 스냅샷. 현재 조회는 별도.</small>';
 }
 root.querySelectorAll('[data-rp-open-detail]').forEach(el=>el.addEventListener('click',()=>{if(typeof window.go==='function')window.go(el.dataset.rpOpenDetail);}));
