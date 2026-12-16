@@ -25,12 +25,12 @@ class OfflineTests(unittest.TestCase):
         with patch.object(oc,'gql',side_effect=[page]+[{'item':x} for x in items[:-4:-1]]) as g:
             res=self.client.post('/ownerclan/search',json=SETTINGS)
         self.assertEqual(res.status_code,200,res.text);d=res.json()
-        self.assertEqual(d['scanned'],30);self.assertEqual(g.call_count,4)
+        self.assertEqual(d['scanned'],30);self.assertEqual(g.call_count,1)
         self.assertIn('status: available',g.call_args_list[0].args[0])
-        self.assertNotIn('options',g.call_args_list[0].args[0])
+        self.assertIn('options',g.call_args_list[0].args[0])
         self.assertEqual(len(d['catalog']),30)
         self.assertEqual([x['key'] for x in d['items']],['W000029','W000028','W000027'])
-        self.assertEqual(sum(x['eligible'] for x in d['catalog']),3)
+        self.assertEqual(sum(x['eligible'] for x in d['catalog']),30)
     def test_excluded_visible(self):
         x=item(1); x['options'][0]['quantity']=0
         with patch.object(oc,'gql',side_effect=[{'allItems':{'edges':[{'node':x}],'pageInfo':{'hasNextPage':False}}},{'item':x}]):

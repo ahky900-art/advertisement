@@ -446,7 +446,31 @@ def make_router(commerce_token,commerce):
             if not entry or time.monotonic()-entry[0]>1800:
                 raise HTTPException(409,'검색 시 저장된 상세 정보 없음 또는 만료(30분). 다시 검색하세요.')
             return entry[1].copy()
+    naver_lock=threading.RLock()
+    naver_cache={}
+    naver_until=0.0
+    naver_last=0.0
     def naver(method,path,**kwargs):
+        nonlocal naver_until,naver_last
+        cacheable=method=='GET' or (path=='/v1/products/search' and not kwargs.get('json',{}).get('sellerManagementCode'))
+        key=(method,path,json.dumps(kwargs,sort_keys=True,default=str)) if cacheable else None
+        with naver_lock:
+            now=time.monotonic()
+            if key in naver_cache and now-naver_cache[key][0]<1800:
+                return naver_cache[key][1]
+            if now<naver_until:
+                delay=math.ceil(naver_until-now)
+                raise HTTPException(429,'네이버 호출 제한 대기 중',headers={'Retry-After':str(delay)})
+            time.sleep(max(0,0.6-(now-naver_last)))
+            try:
+                result=naver_request(method,path,**kwargs)
+            except HTTPException as e:
+                if e.status_code==429: naver_until=time.monotonic()+retry_delay((e.headers or {}).get('Retry-After'))
+                raise
+            finally: naver_last=time.monotonic()
+            if cacheable: naver_cache[key]=(time.monotonic(),result)
+            return result
+    def naver_request(method,path,**kwargs):
         try:
             t=commerce_token()
         except Exception as e:
@@ -467,6 +491,8 @@ def make_router(commerce_token,commerce):
                 except (ValueError,AttributeError): code=message=''; fields=[]
                 detail=f'네이버 {method} {path} HTTP {resp.status_code} {code}: {message} {json.dumps(fields,ensure_ascii=False)}'[:2500]
                 print('[NAVER ERROR] '+detail+' trace='+str(resp.headers.get('GNCP-GW-Trace-ID','')),flush=True)
+                if resp.status_code==429:
+                    raise HTTPException(429,detail,headers={"Retry-After":str(retry_delay(resp.headers.get("Retry-After")))})
                 raise HTTPException(502,detail)
             return checked(resp)
         except requests.Timeout: raise HTTPException(504,'네이버 API 응답 시간 초과')
@@ -483,7 +509,7 @@ def make_router(commerce_token,commerce):
         t=token()
         deadline=time.monotonic()+45
         warnings=[]; raw_items={}; more=False; partial=False
-        basic_fields='key name price fixedPrice shippingFee status images(size: large) category { fullName }'
+        basic_fields=FIELDS+' content'
         detail_fields=FIELDS+' content'
         calls = 0
         def read(q):
@@ -515,7 +541,9 @@ def make_router(commerce_token,commerce):
             fetched+=len(edges)
             for edge in edges:
                 raw=normalize_images(edge['node'])
-                if raw.get('key'): raw_items[raw['key']]=raw
+                if raw.get('key'):
+                    raw_items[raw['key']]=raw
+                    remember(raw)
             info=d.get('pageInfo') or {}
             more=bool(info.get('hasNextPage'))
             if not more or fetched>=budget: break
@@ -533,12 +561,16 @@ def make_router(commerce_token,commerce):
             if key in used: reasons.append('기등록/등록 시도')
             if not rec: reasons.append('가격·판매 조건 불일치')
             elif rec['estimated_profit']<0: reasons.append('공급사 지정가 기준 예상 손실')
+            if raw.get('content') and 'options' in raw:
+                x,rec2,why,ready=assess(raw,s)
+                inspected[key]=dict(x or rec2 or raw,eligible=bool(ready and not reasons),reasons=reasons+why,excluded=bool(issue),checked=True)
+                continue
             if not reasons:
                 queue.append(rec)
                 reasons.append('상세 정보 미조회')
             inspected[key]=dict(rec or raw,eligible=False,reasons=reasons,excluded=bool(issue))
-        verified=[]
-        checked_count=0
+        verified=[x for x in inspected.values() if x['eligible']]
+        checked_count=sum(bool(x.get('checked')) for x in inspected.values())
         goal=min(14,target+3) if s.local_ai else target
         for entry in sorted(queue,key=cheap):
             # If details changed cost, keep checking cheaper alternatives.
@@ -597,7 +629,7 @@ def make_router(commerce_token,commerce):
                 reasons.append('예상 손실')
             # No cutoffs. Match the item first, then prefer comparable,
             # non-loss offers at the lowest landed cost.
-            x['rank']=[int(x['blocked']),x['intent'],int(x.get('sale') is None),
+            x['rank']=[int(x['blocked']),x['intent'],int(not x.get('checked')),int(x.get('sale') is None),
                        int((x.get('estimated_profit') or 0)<0),x.get('cost') or 0,
                        int(not x['eligible'])]
         pool=sorted(inspected.values(),key=lambda x:(x['rank'],x['key']))
@@ -752,11 +784,11 @@ def make_router(commerce_token,commerce):
         with ledger(True) as (c,ph,table):
             if c.execute(f'SELECT COUNT(*) FROM {table}').fetchone()[0]>=100: raise HTTPException(409,'누적 100개 제한')
             if c.execute(f'SELECT 1 FROM {table} WHERE key={ph}',(p.key,)).fetchone(): raise HTTPException(409,'이미 등록 또는 시도한 상품')
+        raw=saved(p.key)
         if naver_guard():
             existing=naver('POST','/v1/products/search',json=dict(searchKeywordType='SELLER_CODE',sellerManagementCode='OC_'+p.key,page=1,size=1))
             if not isinstance(existing,dict) or type(existing.get('totalElements')) is not int or existing.get('totalElements')!=0 or existing.get('contents'):
                 raise HTTPException(409,'네이버에 동일 코드 상품이 있거나 중복 확인이 불가능합니다. 판매자 관리코드 OC_'+p.key+' 확인 필요')
-        raw=saved(p.key)
         if not isinstance(raw,dict) or raw.get('key')!=p.key: raise HTTPException(409,'상품 코드 불일치')
         x=eligible(raw,p.settings.minimum,p.settings.maximum,p.settings.margin,p.settings.fee)
         if x and mismatch(x,p.settings.keyword): raise HTTPException(409,'상품명·구성이 검색 조건과 다릅니다. 다시 검색하세요.')
@@ -795,7 +827,7 @@ def make_router(commerce_token,commerce):
             result=naver('POST','/v2/products',json=payload)
         except HTTPException as e:
             # Explicit upstream validation rejection means no product was created.
-            if re.match(r'네이버 POST /v2/products HTTP (400|401|403|422)\b',str(e.detail)):
+            if re.match(r'네이버 POST /v2/products HTTP (400|401|403|422|429)\b',str(e.detail)):
                 with ledger(True) as (c,ph,table):
                     c.execute(f'DELETE FROM {table} WHERE key={ph} AND state={ph}',(p.key,'pending'))
             else:

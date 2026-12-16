@@ -1432,6 +1432,7 @@
           const [blocked, intent, ...tail] = x.rank;
           return [
             blocked,
+            x.checked ? 0 : 1,
             intent * 2 + { main: 0, unsure: 1, other: 3 }[x.ai],
             ...tail,
           ];
@@ -1819,7 +1820,7 @@
         publishing = true;
         $("publish").disabled = true; $("search").disabled = true;
         $("dashboard").inert = true;
-        let success = 0, failed = 0;
+        let success = 0, failed = 0, deferred = 0;
         const errors = [];
         try {
           // Separate requests avoid a long batch exceeding Render's request timeout.
@@ -1857,12 +1858,12 @@
               r.cb.checked = false; r.cb.disabled = true; r.done = true;
               r.single.disabled = true; r.refresh.disabled = true; r.msg.textContent = "등록 완료";
               success++;
-            } catch(e) { failed++; errors.push(r.x.key + ": " + e.message); r.log.textContent = "등록 실패: " + e.message; if(e.status===429) { errors.push(`호출 제한으로 남은 ${ready.length-i-1}개 등록 보류`); break; } }
+            } catch(e) { failed++; errors.push(r.x.key + ": " + e.message); r.log.textContent = "등록 실패: " + e.message; if(e.status===429) { deferred=ready.length-i-1; errors.push(`호출 제한으로 남은 ${deferred}개 등록 보류`); break; } }
           }
         } finally {
           publishing = false; $("dashboard").inert = false; $("search").disabled = false;
           $("approveAll").checked = false;
-          $("feedback").textContent = `일괄 등록 종료 · 성공 ${success}개 / 실패 ${failed}개 / 정보 부족 ${blocked.length}개. ${errors.join(" / ")}`;
+          $("feedback").textContent = `일괄 등록 종료 · 성공 ${success}개 / 실패 ${failed}개 / 보류 ${deferred}개 / 정보 부족 ${blocked.length}개. ${errors.join(" / ")}`;
           syncButtons(); draw();
         }
       }
