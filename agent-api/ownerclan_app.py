@@ -33,3 +33,11 @@ app.include_router(make_router(commerce_token,COMMERCE))
 def root():return RedirectResponse('/ownerclan/ui')
 @app.get('/health')
 def health():return {'ok':True,'version':'ownerclan-batch-v3'}
+import requests
+
+try:
+    ip = requests.get("https://api.ipify.org", timeout=5)
+    ip.raise_for_status()
+    print("[RENDER OUTBOUND IP]", ip.text.strip(), flush=True)
+except Exception:
+    print("[RENDER OUTBOUND IP] Lookup failed", flush=True)
