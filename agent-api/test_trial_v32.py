@@ -18,13 +18,13 @@ class Trial(unittest.TestCase):
                 self.assertEqual(b['originProduct']['stockQuantity'],0)
                 self.assertEqual(b['smartstoreChannelProduct'],dict(channelProductDisplayStatusType='SUSPENSION',naverShoppingRegistration=False))
                 info=b['originProduct']['detailAttribute']['productInfoProvidedNotice']['food']
-                self.assertEqual(info,dict(foodItem=x['name'],amount='5미'))
+                self.assertEqual(info,dict(foodItem=x['name'],amount='5미',**reviewed))
                 if mode=='reject':return Mock(ok=False,status_code=400,headers={},json=lambda:dict(code='BAD_REQUEST',invalidInputs=[{'name':'weight'}]))
             if url.endswith('/321') and mode=='timeout':raise oc.requests.Timeout()
             data={'/v1/products/search':{'contents':[{'originProductNo':1}]},
             '/v1/categories':[dict(id='1',wholeCategoryName='식품'),dict(id='2',wholeCategoryName=x['category']['fullName'],last=True)],
             '/v2/products/origin-products/1':{'originProduct':dict(deliveryInfo={'claimDeliveryInfo':{'a':1}},detailAttribute={'afterServiceInfo':{'afterServiceTelephoneNumber':'000'}})},
-            '/v1/products-for-provided-notice':[dict(productInfoProvidedNoticeType='FOOD',productInfoProvidedNoticeContents=[dict(fieldType='String',fieldName=f) for f in ['foodItem','amount','weight']])],
+            '/v1/products-for-provided-notice':[dict(productInfoProvidedNoticeType='FOOD',productInfoProvidedNoticeContents=[dict(fieldType='String',fieldName=f) for f in ['foodItem','amount',*oc.FOOD_REQUIRED]])],
             '/v1/categories/2':{'last':True},'/v1/product-images/upload':{'images':[{'url':'https://example.org/new.jpg'}]},
             '/v2/products':{'originProductNo':321},
             '/v2/products/origin-products/321':dict(originProduct=dict(statusType='OUTOFSTOCK',stockQuantity=0,detailAttribute=dict(sellerCodeInfo=dict(sellerManagementCode='OC_'+key))),smartstoreChannelProduct=dict(channelProductDisplayStatusType='SUSPENSION'))}[url]
@@ -38,9 +38,16 @@ class Trial(unittest.TestCase):
             self.assertEqual(client.post(route,json=dict(req,approved=False)).status_code,400)
             self.assertEqual(client.post('/ownerclan/publish',json=req).status_code,409)
             self.assertNotIn('/v2/products',calls)
+            self.assertEqual(client.post(route,json=req).status_code,409)
+            self.assertNotIn('/v1/product-images/upload',calls)
+            draft=client.post('/ownerclan/food-draft',json={'key':key,'ocr':'중량 200g\n크기 15cm\n보관방법: 냉동보관\n주의사항: 가시 주의'})
+            self.assertEqual(draft.status_code,200,draft.text)
+            reviewed=draft.json()['values']
+            self.assertEqual(reviewed,dict(weight='200g',size='15cm',productComposition=x['name'],keep='냉동보관',adCaution='가시 주의',customerServicePhoneNumber='000'))
+            req['ai_answers']={'reviewed_food':reviewed}
             r=client.post(route,json=req)
             if mode=='reject':
-                self.assertIn('weight',r.text);self.assertEqual(r.status_code,502);self.assertFalse(oc.used_keys())
+                self.assertIn('weight',r.text);self.assertEqual(r.status_code,400);self.assertIn('상품 미생성',r.text);self.assertFalse(oc.used_keys())
             else:
                 self.assertEqual(r.status_code,200,r.text)
                 self.assertEqual(r.json()['state'],'CREATED_VERIFIED' if mode=='ok' else 'CREATED_UNVERIFIED')

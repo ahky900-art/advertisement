@@ -274,6 +274,11 @@ class Publish(Candidate):
     ai_answers:dict=Field(default_factory=dict)
 
 
+class FoodDraft(ProductKey):
+    ocr:str=Field(default='',max_length=30000)
+
+FOOD_REQUIRED={'weight':'중량','size':'크기','productComposition':'상품 구성','keep':'보관 방법','adCaution':'소비자 안전 주의사항','customerServicePhoneNumber':'소비자 상담 전화번호'}
+
 class BatchPublish(BaseModel):
     items:list[Publish]=Field(min_length=1,max_length=10)
 
@@ -899,6 +904,8 @@ def make_router(commerce_token,commerce):
             example[field_key]=dict.fromkeys(labels_by_key,'')
             aliases={}
             known.update(food_values)
+            if trial and 'productComposition' in labels_by_key and food_values.get('amount') and x.get('name'):
+                known['productComposition']=x['name'] if answers.get('ocr') else known.get('productComposition',x['name'])
         notice={'productInfoProvidedNoticeType':example['productInfoProvidedNoticeType']}
         missing=[]
         for key,fields in example.items():
@@ -964,6 +971,19 @@ def make_router(commerce_token,commerce):
         if not x or x['cost']!=p.expected_cost or x['sale']!=p.expected_sale: raise HTTPException(409,'저장된 상품의 판매 조건 또는 가격 불일치: 다시 검색 및 승인')
         if x.get('fixedPrice') and float(x['fixedPrice'])!=x['sale']: raise HTTPException(400,'소비자 준수 가격이 계산 판매가와 다릅니다. 가격 정책 확인 필요')
         m=p.metadata or automatic_metadata(x,p.ai_answers,trial=trial)
+        if trial:
+            n=m['detailAttribute']['productInfoProvidedNotice']
+            if n.get('productInfoProvidedNoticeType')=='FOOD':
+                fields=n['food']
+                supplied=p.ai_answers.get('reviewed_food',{})
+                if not isinstance(supplied,dict) or set(supplied)-set(FOOD_REQUIRED):
+                    raise HTTPException(400,'식품 고시 항목 오류')
+                for k,v in supplied.items():
+                    if not isinstance(v,str) or not v.strip() or len(v)>500:
+                        raise HTTPException(400,'식품 고시 값 오류')
+                    fields[k]=v.strip()
+                missing=[label for k,label in FOOD_REQUIRED.items() if not str(fields.get(k) or '').strip()]
+                if missing: raise HTTPException(409,'식품 고시 누락 · '+', '.join(missing)+' · 대시보드의 식품 등록 테스트를 이용하세요')
         if not all(k in m for k in ('leafCategoryId','deliveryInfo','detailAttribute','smartstoreChannelProduct')) or not x.get('content'): raise HTTPException(400,'검증된 필수 상품 정보 및 원본 상세 설명 필요')
         a=m['detailAttribute']; delivery=m['deliveryInfo']
         if not isinstance(m['smartstoreChannelProduct'],dict): raise HTTPException(400,'스마트스토어 채널 정보 오류')
@@ -1015,6 +1035,8 @@ def make_router(commerce_token,commerce):
             if re.match(r'네이버 POST /v2/products HTTP (400|401|403|422|429)\b',str(e.detail)):
                 with ledger(True) as (c,ph,table):
                     c.execute(f'DELETE FROM {table} WHERE key={ph} AND state={ph}',(p.key,'pending'))
+                if trial:
+                    raise HTTPException(400,'네이버 등록 거절 · 상품 미생성 · '+str(e.detail)) from e
             else:
                 with ledger(True) as (c,ph,table):
                     c.execute(f'UPDATE {table} SET result={ph} WHERE key={ph}',(json.dumps({'error':str(e.detail)},ensure_ascii=False),p.key))
@@ -1038,9 +1060,30 @@ def make_router(commerce_token,commerce):
         except (TypeError,KeyError,AttributeError): report['lookupError']='조회 응답 필드 누락'
         return report
 
+    @r.post('/food-draft')
+    def food_draft(p:FoodDraft):
+        x=saved(p.key)
+        m=automatic_metadata(x,{'ocr':p.ocr},trial=True)
+        a=m['detailAttribute']
+        n=a['productInfoProvidedNotice']
+        if n.get('productInfoProvidedNoticeType')!='FOOD':
+            raise HTTPException(400,'이 테스트는 농수산물 FOOD 유형 전용입니다.')
+        values={k:n['food'].get(k,'') for k in FOOD_REQUIRED}
+        origins={k:'상품명' if k=='productComposition' and v==x['name'] else '상세 설명 또는 이미지' for k,v in values.items() if v}
+        if not values['customerServicePhoneNumber']:
+            values['customerServicePhoneNumber']=a['afterServiceInfo'].get('afterServiceTelephoneNumber','')
+            origins['customerServicePhoneNumber']='스토어 A/S 번호 후보 · 소비자 상담도 받는 번호인지 확인'
+        # Suggest only unambiguous labelled measurements. Require review before posting.
+        for k,pattern in [('weight',r'(?:중량|내용량|무게)\s*[:：|]?\s*(\d+(?:[.,]\d+)?\s*(?:kg|g|㎏|그램))'),('size',r'(?:크기|사이즈)\s*[:：|]?\s*(\d+(?:[.]\d+)?(?:\s*[~×x-]\s*\d+)?\s*(?:cm|mm|㎝))')]:
+            hits=set(re.findall(pattern,p.ocr,re.I))
+            if not values[k] and len(hits)==1:
+                values[k]=hits.pop()
+                origins[k]='이미지 인식 후보'
+        return dict(values=values,labels=FOOD_REQUIRED,origins=origins)
+
     @r.post('/trial-register')
     def trial_register(p:Publish):
-        if p.metadata or p.ai_answers or not p.approved or p.settings.limit!=1 or p.settings.keyword!=p.key:
+        if p.metadata or set(p.ai_answers)-{'reviewed_food'} or not p.approved or p.settings.limit!=1 or p.settings.keyword!=p.key:
             raise HTTPException(400,'단일 상품코드로 테스트 등록 승인 필요')
         return publish_impl(p,trial=True)
 
@@ -1095,6 +1138,7 @@ def make_router(commerce_token,commerce):
     for filename in ['cpu-v14.js','transformers-v14.js','ort-wasm-simd-threaded.jsep.mjs']:
         asset(filename,'text/javascript')
     asset('ort-wasm-simd-threaded.jsep.wasm','application/wasm')
+    asset('trial33.html','text/html')
     asset('ocr31/korean.js','text/javascript')
     asset('engine-v25.js','text/javascript')
     asset('cpu-v25.js','text/javascript')
