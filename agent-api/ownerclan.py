@@ -259,8 +259,10 @@ class Search(BaseModel):
     margin:float=Field(default=10,ge=0,le=70)
     fee:float=Field(default=6,ge=0,le=20)
 
-class Candidate(BaseModel):
+class ProductKey(BaseModel):
     key:str=Field(min_length=1,max_length=100)
+
+class Candidate(ProductKey):
     settings:Search
 
 class Publish(Candidate):
@@ -468,10 +470,10 @@ def notice_fields(schema,kind):
         label=str(row.get('fieldName') or '').strip()
         raw=str(row.get('fieldType') or '').strip()
         key=''
-        for value in (row.get('fieldKey'),row.get('fieldId'),raw,label):
+        for value in (row.get('fieldKey'),row.get('fieldId'),label,raw):
             part=str(value or '').split('.')[-1].strip()
             if not re.fullmatch(r'[a-zA-Z][a-zA-Z0-9_-]*',part): continue
-            if part.upper() in ('TEXT','STRING','BOOLEAN','NUMBER','DATE','INPUT','SELECT','RADIO','CHECKBOX','TEXTAREA','INTEGER','CODE','Y_N','YN','HTML'): continue
+            if part.upper() in ('TEXT','STRING','BOOLEAN','NUMBER','DATE','YEARMONTH','INPUT','SELECT','RADIO','CHECKBOX','TEXTAREA','INTEGER','CODE','Y_N','YN','HTML'): continue
             if part.upper().startswith(kind+'_'): part=part[len(kind)+1:]
             if not part or part.lower() in ('text','string','boolean','number','date','input','select','radio','checkbox','textarea','integer','code','yn','html'): continue
             if '_' in part or '-' in part or part.isupper():
@@ -568,7 +570,7 @@ def make_router(commerce_token,commerce):
         t=token()
         deadline=time.monotonic()+45
         warnings=[]; raw_items={}; more=False; partial=False
-        basic_fields=FIELDS+' content'
+        basic_fields='key name price fixedPrice shippingFee status images(size: large) category { fullName }'
         detail_fields=FIELDS+' content'
         calls = 0
         def read(q):
@@ -584,17 +586,17 @@ def make_router(commerce_token,commerce):
             return read('query { allItems('+args+') { pageInfo { hasNextPage endCursor } edges { node { '+basic_fields+' } } } }')['allItems']
         cursor=None
         fetched=0
-        page_size=budget
+        page_size=min(10,budget)
         # Reserve calls for detail verification. Duplicate rows consume quota too.
         while fetched < budget and calls < min(5,CALL_LIMIT-target):
             n=min(page_size,budget-fetched)
             try:
                 d=listing(n,cursor)
             except HTTPException as e:
-                if e.status_code==504 and not raw_items and page_size>5 and deadline-time.monotonic()>3:
-                    page_size=10 if page_size>10 else 5
+                if e.status_code==504 and not raw_items and page_size>1 and deadline-time.monotonic()>3:
+                    page_size=5 if page_size>5 else 1
                     continue
-                if not raw_items: raise
+                if not raw_items: raise HTTPException(e.status_code,"상품 목록 조회 · "+str(e.detail),headers=e.headers) from e
                 warnings.append(str(e.detail));partial=True;break
             edges=(d.get('edges') or [])[:n]
             fetched+=len(edges)
@@ -624,16 +626,16 @@ def make_router(commerce_token,commerce):
                 x,rec2,why,ready=assess(raw,s)
                 inspected[key]=dict(x or rec2 or raw,eligible=bool(ready and not reasons),reasons=reasons+why,excluded=bool(issue),checked=True)
                 continue
-            if not reasons:
+            if rec and key not in used and rec['estimated_profit']>=0:
                 queue.append(rec)
                 reasons.append('상세 정보 미조회')
             inspected[key]=dict(rec or raw,eligible=False,reasons=reasons,excluded=bool(issue))
         verified=[x for x in inspected.values() if x['eligible']]
         checked_count=sum(bool(x.get('checked')) for x in inspected.values())
         goal=min(14,target+3) if s.local_ai else target
-        for entry in sorted(queue,key=cheap):
+        for entry in sorted(queue,key=lambda v:(bool(mismatch(v,s.keyword)),cheap(v))):
             # If details changed cost, keep checking cheaper alternatives.
-            if len(verified)>=goal and entry['cost']>=sorted(x['cost'] for x in verified)[goal-1]:
+            if len(verified)>=goal and (mismatch(entry,s.keyword) or entry['cost']>=sorted(x['cost'] for x in verified)[goal-1]):
                 break
             if calls>=CALL_LIMIT:
                 if len(verified)<target:
@@ -645,16 +647,19 @@ def make_router(commerce_token,commerce):
                 if not isinstance(raw,dict) or raw.get('key')!=key: raise HTTPException(502,'상품 상세 응답 불일치')
                 raw=normalize_images(raw)
             except HTTPException as e:
-                warnings.append(str(e.detail));partial=True;break
+                warnings.append(key+' 상세 조회 · '+str(e.detail));partial=True
+                if e.status_code==504 and deadline-time.monotonic()>3: continue
+                break
             remember(raw)
             checked_count+=1
             issue=mismatch(raw,s.keyword)
-            if issue:
-                inspected[key]=dict(raw,eligible=False,reasons=[issue],excluded=True)
-                continue
             x,rec,reasons,ready=assess(raw,s)
+            if not str(raw.get('content') or '').strip():
+                reasons.append('상세 설명 없음')
+                ready=False
+            if issue: reasons.insert(0,issue)
             inspected[key]=dict(x or rec or raw,eligible=ready,reasons=reasons,excluded=False,checked=True)
-            if ready: verified.append(inspected[key])
+            if ready and not issue: verified.append(inspected[key])
         # Display all distinct products, independently of publish eligibility.
         remaining=max(0,100-len(used))
         for key,x in inspected.items():
@@ -688,7 +693,7 @@ def make_router(commerce_token,commerce):
                 reasons.append('예상 손실')
             # No cutoffs. Match the item first, then prefer comparable,
             # non-loss offers at the lowest landed cost.
-            x['rank']=[int(x['blocked']),x['intent'],int(not x.get('checked')),int(x.get('sale') is None),
+            x['rank']=[int(x['blocked']),x['intent'],int(not x.get('checked')),int(not x['eligible']),int(x.get('sale') is None),
                        int((x.get('estimated_profit') or 0)<0),x.get('cost') or 0,
                        int(not x['eligible'])]
         pool=sorted(inspected.values(),key=lambda x:(x['rank'],x['key']))
@@ -739,19 +744,30 @@ def make_router(commerce_token,commerce):
         with ledger() as (c,ph,table):
             rows=c.execute(f'SELECT key,state,result FROM {table} ORDER BY key').fetchall()
         return {'items':[{'key':k,'state':state,'result':json.loads(res) if res else None} for k,state,res in rows], 'remaining':100-len(rows)}
+    @r.post('/inspect-key')
+    def inspect_key(p:ProductKey):
+        return check_item(Candidate(key=p.key,settings=Search(keyword=p.key)),by_key=True)
+
     @r.post('/recheck')
     def recheck(p:Candidate):
+        return check_item(p,by_key=False)
+
+    def check_item(p:Candidate, *, by_key):
         used=used_keys()
         if len(used)>=100: raise HTTPException(409,'등록 한도 소진')
         if p.key in used: raise HTTPException(409,'이미 등록 또는 시도한 상품입니다. 등록 기록을 확인하세요.')
         raw=gql('query { item(key: '+json.dumps(p.key)+') { '+FIELDS+' content } }',token())['item']
         if not isinstance(raw,dict) or raw.get('key')!=p.key: raise HTTPException(502,'상품 정보 불일치')
         raw=normalize_images(raw)
+        if not str(raw.get('content') or '').strip():
+            with snapshot_lock: snapshots.pop(p.key,None)
+            raise HTTPException(409,str(raw.get('name') or p.key)+' · 상세 설명 없음')
         remember(raw)
-        issue=mismatch(raw,p.settings.keyword)
-        if issue: raise HTTPException(409,issue)
+        if not by_key:
+            issue=mismatch(raw,p.settings.keyword)
+            if issue: raise HTTPException(409,issue)
         x,rec,reasons,ready=assess(raw,p.settings)
-        if not ready: raise HTTPException(409,' · '.join(reasons) or '판매 조건 미충족')
+        if not ready: raise HTTPException(409,str(raw.get('name') or p.key)+' · '+(' · '.join(reasons) or '판매 조건 미충족'))
         return dict(x,eligible=True,reasons=[])
 
     @r.post('/preview')
@@ -815,10 +831,12 @@ def make_router(commerce_token,commerce):
                     labels_by_key,unknown=alternate,[]
         if unknown or not labels_by_key:
             raise HTTPException(400,'고시 항목 매핑 보류 · '+kind+' · '+(', '.join(unknown[:4]) or '응답에 항목 없음'))
+        if 'releaseDateText' in labels_by_key:
+            labels_by_key.pop('releaseDate',None)
         example={'productInfoProvidedNoticeType':kind,field_key:dict.fromkeys(labels_by_key,'')}
         # Do not copy another SKU's disclosures. Only extract explicitly labelled source values.
         source=html.unescape(re.sub(r'<[^>]+>','\n',str(x.get('content') or '')))
-        aliases={'itemName':'품명','modelName':'모델명','material':'재질','component':'구성품','size':'크기','releaseDateText':'출시연월','manufacturer':'제조자','producer':'제조국','warrantyPolicy':'품질 보증 기준','afterServiceDirector':'A/S 담당자 및 연락처'}
+        aliases={'itemName':'품명','modelName':'모델명','material':'재질','component':'구성품','size':'크기','importDeclaration':'수입신고','releaseDateText':'출시연월','manufacturer':'제조자','producer':'제조국','warrantyPolicy':'품질 보증 기준','afterServiceDirector':'A/S 담당자 및 연락처'}
         known={'itemName':x.get('name'),'modelName':x.get('model'),'manufacturer':x.get('production'),'producer':x.get('production') if kind in ('FOOD','GENERAL_FOOD','DIET_FOOD') else x.get('origin'),'productName':x.get('name')}
         notice={'productInfoProvidedNoticeType':example['productInfoProvidedNoticeType']}
         missing=[]
