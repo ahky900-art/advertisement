@@ -703,8 +703,8 @@ def make_router(commerce_token,commerce):
         return {'images':detail['images'],'omitted':detail['omitted'],'has_detail':bool(detail['html'].strip())}
     def automatic_metadata(x, answers=None):
         answers=answers or {}
-        def ask(stage, prompt):
-            raise HTTPException(409, {"ai_stage":stage,"prompt":prompt})
+        def ask(stage, prompt, **details):
+            raise HTTPException(409, {"ai_stage":stage,"prompt":prompt,**details})
         # Use live store policies, not invented seller contact/return details.
         listing=naver('POST','/v1/products/search',json={'page':1,'size':50})
         refs=[]
@@ -721,7 +721,7 @@ def make_router(commerce_token,commerce):
             choices={str(c['id']):c.get('wholeCategoryName','') for c in candidates}
             category=str(answers.get('category',''))
             if category not in choices:
-                ask('category','상품에 가장 적합한 카테고리 ID 하나를 선택. JSON {"category":"ID"}만 반환. 상품: '+x['name']+' / '+leaf+' 후보: '+json.dumps(choices,ensure_ascii=False))
+                ask('category','상품에 가장 적합한 카테고리 ID 하나를 선택. JSON {"category":"ID"}만 반환. 상품: '+x['name']+' / '+leaf+' 후보: '+json.dumps(choices,ensure_ascii=False),choices=choices)
         else: category=str(matches[0]['id'])
         policy=None
         for no in refs[:15]:
@@ -743,7 +743,7 @@ def make_router(commerce_token,commerce):
         kind=answers.get('notice_type')
         if len(choices)==1: kind=next(iter(choices))
         if kind not in choices:
-            ask('notice_type','상품에 맞는 법정 고시 유형 선택. JSON {"notice_type":"유형"}. 상품: '+x['name']+' 후보: '+json.dumps({k:v.get('productInfoProvidedNoticeTypeName') for k,v in choices.items()},ensure_ascii=False))
+            ask('notice_type','상품에 맞는 법정 고시 유형 선택. JSON {"notice_type":"유형"}. 상품: '+x['name']+' 후보: '+json.dumps({k:v.get('productInfoProvidedNoticeTypeName') for k,v in choices.items()},ensure_ascii=False),choices={k:v.get('productInfoProvidedNoticeTypeName') or k for k,v in choices.items()})
         parts=kind.lower().split('_'); field_key=parts[0]+''.join(t.title() for t in parts[1:])
         fields={f['fieldType']:'' for f in choices[kind]['productInfoProvidedNoticeContents'] if f.get('fieldType') and re.fullmatch(r'[a-z][A-Za-z0-9]*',f['fieldType'])}
         if not fields: raise HTTPException(400,'공식 고시 필드 형식 확인 필요')
@@ -759,10 +759,12 @@ def make_router(commerce_token,commerce):
             values={}
             for field,old in fields.items():
                 value=known.get(field)
-                label=aliases.get(field)
-                if not value and label:
-                    match=re.search(re.escape(label)+r'\s*[:：]\s*([^\n]+)',source)
-                    if match: value=match.group(1).strip()
+                labels=[aliases.get(field),next((f.get('fieldName') for f in choices[kind]['productInfoProvidedNoticeContents'] if f.get('fieldType')==field),None)]
+                if not value:
+                    for label in dict.fromkeys(filter(None,labels)):
+                        match=re.search(re.escape(label)+r'\s*[:：]\s*([^\n]+)',source)
+                        if match:
+                            value=match.group(1).strip(); break
                 if value and isinstance(old,str): values[field]=str(value)
                 elif field in ('returnCostReason','noRefundReason','qualityAssuranceStandard','compensationProcedure','troubleShootingContents') : values[field]='0'
                 else: missing.append(field)
@@ -781,7 +783,8 @@ def make_router(commerce_token,commerce):
                         notice[key][field]=value.strip()
                     else: unresolved.append(field)
             if unresolved:
-                ask('notice','공급사 원문에서 각 필드의 실제 값을 그대로 추출. 없는 값은 생략. 추측 금지. JSON {"notice":{"필드명":"원문 값"}}만 반환. 필드: '+json.dumps(unresolved)+' 원문: '+source[:10000])
+                field_details={f['fieldType']:f.get('fieldName') or f['fieldType'] for f in choices[kind]['productInfoProvidedNoticeContents'] if f.get('fieldType') in unresolved}
+                ask('notice','공급사 원문에서 각 필드의 실제 값을 그대로 추출. 없는 값은 빈 문자열. 추측 금지. JSON {"notice":{"필드명":"원문 값"}}만 반환. 필드: '+json.dumps(field_details,ensure_ascii=False)+' 원문: '+source[:10000],fields=field_details)
         d,after=policy
         delivery={k:v for k,v in d.items() if k in ('deliveryAttributeType','deliveryType','deliveryCompany','claimDeliveryInfo')}
         delivery['deliveryFee']={'deliveryFeeType':'FREE'}
@@ -888,6 +891,8 @@ def make_router(commerce_token,commerce):
     for filename in ['cpu-v14.js','transformers-v14.js','ort-wasm-simd-threaded.jsep.mjs']:
         asset(filename,'text/javascript')
     asset('ort-wasm-simd-threaded.jsep.wasm','application/wasm')
+    asset('engine-v25.js','text/javascript')
+    asset('cpu-v25.js','text/javascript')
     combined.include_router(auth_router)
     combined.include_router(r)
     return combined

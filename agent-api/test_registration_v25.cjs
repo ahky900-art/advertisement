@@ -1,0 +1,26 @@
+// Run with node agent-api/test_registration_v25.cjs; no live API requests.
+const fs=require("node:fs");
+const path=require("node:path");
+const html=fs.readFileSync(path.join(__dirname,"ownerclan_ui.html"),"utf8");
+const start=html.indexOf("      function parseRegistration");
+const end=html.indexOf("      async function publishRows",start);
+const parseRegistration=new Function(html.slice(start,end)+"\nreturn parseRegistration;")();
+const assert=require("node:assert/strict");
+let t={ai_stage:"category",choices:{"123":"생활 > 장갑","456":"생활 > 가위"}};
+assert.equal(parseRegistration('{"category":"123"}',t),"123");
+assert.equal(parseRegistration('{"leafCategoryId":123}',t),"123");
+assert.equal(parseRegistration('{"result":{"categoryId":"456"}}',t),"456");
+assert.equal(parseRegistration('추천 결과: 123',t),"123");
+assert.equal(parseRegistration('{"category":"999"}',t),undefined);
+assert.equal(parseRegistration('123 또는 456',t),undefined);
+assert.equal(parseRegistration('{"category":"123","id":"456"}',t),undefined);
+t={ai_stage:"notice_type",choices:{FOOD:"농수산물",GENERAL_FOOD:"가공식품"}};
+assert.equal(parseRegistration('{"productInfoProvidedNoticeType":"GENERAL_FOOD"}',t),"GENERAL_FOOD");
+assert.equal(parseRegistration('가공식품',t),"GENERAL_FOOD");
+assert.equal(parseRegistration('FOOD GENERAL_FOOD',t),undefined);
+t={ai_stage:"notice",fields:{material:"재질",manufacturer:"제조자"}};
+assert.deepEqual(parseRegistration('{"material":"면","unrelated":"x"}',t),{material:"면"});
+assert.deepEqual(parseRegistration('{"notice":{"재질":"면","manufacturer":""}}',t),{material:"면"});
+assert.deepEqual(parseRegistration('{"notice":{"재질":"면"},"manufacturer":"사업자"}',t),{material:"면",manufacturer:"사업자"});
+assert.deepEqual(parseRegistration('알 수 없습니다',t),{});
+console.log("14 registration parser checks passed");

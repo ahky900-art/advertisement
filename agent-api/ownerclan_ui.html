@@ -1352,7 +1352,7 @@
         }
         try {
           worker = new Worker(
-            cpu ? "/ownerclan/cpu-v14.js" : "/ownerclan/engine-v14.js",
+            cpu ? "/ownerclan/cpu-v25.js" : "/ownerclan/engine-v25.js",
             { type: "module" },
           );
           const instance = worker;
@@ -1806,6 +1806,64 @@
       };
       let publishing = false;
       $("reviewTemplate").onclick = () => { if (!$("template").value.trim()) { page("store"); return; } $("applyTemplate").click(); };
+      // Registration output is separate from the chat prompt. Recover common JSON shapes,
+      // but accept only values in the official choices; the server verifies notice evidence.
+      function parseRegistration(raw, task) {
+        raw=String(raw||"").trim();
+        const candidates=[];
+        try { candidates.push(JSON.parse(raw)); } catch {}
+        // Extract balanced JSON values, including fenced and nested objects; ignore prose.
+        for(let i=0;i<raw.length;i++) {
+          if(raw[i]!=="{") continue;
+          let depth=0,quoted=false,escaped=false;
+          for(let j=i;j<raw.length;j++) {
+            const c=raw[j];
+            if(quoted) { if(escaped) escaped=false; else if(c==="\\") escaped=true; else if(c==='"') quoted=false; }
+            else if(c==='"') quoted=true;
+            else if(c==="{") depth++;
+            else if(c==="}" && --depth===0) {
+              try {candidates.push(JSON.parse(raw.slice(i,j+1)));} catch {}
+              break;
+            }
+          }
+        }
+        const nodes=[];
+        function walk(v) {
+          if(v && typeof v==="object") {nodes.push(v); Object.values(v).forEach(walk);}
+        }
+        candidates.forEach(walk);
+        const key=task.ai_stage;
+        if(key==="notice") {
+          const answer={};
+          for(const [field,label] of Object.entries(task.fields||{})) {
+            for(const node of nodes) {
+              const value=node[field] ?? node[label];
+              if(typeof value==="string" && value.trim()) { answer[field]=value.trim(); break; }
+            }
+          }
+          return answer;
+        }
+        const choices=task.choices||{};
+        const aliases=key==="category"?[key,"leafCategoryId","categoryId","id","choice","answer"]:[key,"productInfoProvidedNoticeType","type","id","choice","answer"];
+        const canonical=v=>{
+          if(typeof v!=="string" && typeof v!=="number") return undefined;
+          const val=String(v).trim();
+          if(Object.hasOwn(choices,val)) return val;
+          const matches=Object.entries(choices).filter(([id,label])=>id.toLowerCase()===val.toLowerCase()||label===val);
+          return matches.length===1?matches[0][0]:undefined;
+        };
+        const found=new Set();
+        for(const node of nodes) for(const a of aliases) {const v=canonical(node[a]); if(v) found.add(v);}
+        for(const candidate of candidates) {const v=canonical(candidate);if(v) found.add(v);}
+        const direct=canonical(raw.replace(/^```(?:json)?\s*|\s*```$/gi,""));
+        if(direct) found.add(direct);
+        if(found.size===1) return [...found][0];
+        if(found.size>1) return undefined;
+        // A short plain-text answer containing exactly one allowed ID is recoverable.
+        const ids=raw.match(/[0-9]+|[A-Za-z][A-Za-z_0-9]*/g)||[];
+        const valid=[...new Set(ids.map(canonical).filter(Boolean))];
+        return valid.length===1?valid[0]:undefined;
+      }
       async function publishRows(selected) {
         if (publishing) return;
         if (!selected.length) { $("feedback").textContent = "등록할 상품을 선택하세요."; return; }
@@ -1841,24 +1899,33 @@
                     attempt--; continue;
                   }
                   let task; try { task=JSON.parse(e.message); } catch { throw e; }
-                  if (!task.ai_stage || attempt===6) throw e;
-                  r.log.textContent="무료 로컬 AI 등록 정보 분석 중…";
+                  if (!task.ai_stage) throw e;
+                  const stageName={category:"카테고리",notice_type:"상품정보 고시 유형",notice:"상품정보 고시 필드"}[task.ai_stage]||task.ai_stage;
+                  const missingFields=Object.values(task.fields||{}).join(", ");
+                  const stageError=()=>Object.assign(Error(stageName+" 확인 필요"+(missingFields?" · "+missingFields:" · AI 선택 미확정")),{informationMissing:true});
+                  if(attempt===6) throw stageError();
+                  r.log.textContent="무료 로컬 AI 분석 · "+stageName;
                   if (!active) { if(worker) stopAI("등록 AI 재시작"); await startModel(!navigator.gpu || !isSecureContext); }
                   if (!active) throw Error("무료 AI 모델 초기화 실패");
-                  const result=await requestAI({chat:true,q:task.prompt,context:[],units:0,spend:0},180000);
-                  const raw=String(result.reply||"");
-                  const first=raw.indexOf("{"), last=raw.lastIndexOf("}");
-                  if(first<0 || last<first) throw Error("AI가 등록 정보 JSON을 반환하지 못했습니다");
-                  const parsed=JSON.parse(raw.slice(first,last+1));
-                  if (!(task.ai_stage in parsed)) throw Error("AI 응답 필드 누락");
-                  payload.ai_answers[task.ai_stage]=parsed[task.ai_stage];
+                  let answer;
+                  for(let retry=0;retry<2;retry++) {
+                    const current={...task,prompt:task.prompt+(retry?"\n설명 없이 정확한 JSON만 출력. 확인되지 않은 필드 값은 빈 문자열.":"")};
+                    const result=await requestAI({registration:current},180000);
+                    answer=parseRegistration(result.reply,task);
+                    if(answer!==undefined && (task.ai_stage!=="notice"||Object.keys(answer).length)) break;
+                  }
+                  if(answer===undefined || (task.ai_stage==="notice"&&!Object.keys(answer).length)) throw stageError();
+                  const previous=payload.ai_answers[task.ai_stage];
+                  const merged=task.ai_stage==="notice"?{...previous,...answer}:answer;
+                  if(JSON.stringify(previous)===JSON.stringify(merged)) throw stageError();
+                  payload.ai_answers[task.ai_stage]=merged;
                 }
               }
               r.log.textContent = "등록 완료 · " + JSON.stringify(d);
               r.cb.checked = false; r.cb.disabled = true; r.done = true;
               r.single.disabled = true; r.refresh.disabled = true; r.msg.textContent = "등록 완료";
               success++;
-            } catch(e) { failed++; errors.push(r.x.key + ": " + e.message); r.log.textContent = "등록 실패: " + e.message; if(e.status===429) { deferred=ready.length-i-1; errors.push(`호출 제한으로 남은 ${deferred}개 등록 보류`); break; } }
+            } catch(e) { if(e.informationMissing) {blocked.push(r.x.key); r.log.textContent="정보 부족: "+e.message;} else {failed++; r.log.textContent = "등록 실패: " + e.message;} errors.push(r.x.key + ": " + e.message); if(e.status===429) { deferred=ready.length-i-1; errors.push(`호출 제한으로 남은 ${deferred}개 등록 보류`); break; } }
           }
         } finally {
           publishing = false; $("dashboard").inert = false; $("search").disabled = false;
