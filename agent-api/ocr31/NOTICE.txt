@@ -1,0 +1,2 @@
+Offline bundle. Tesseract.js 6.0.1 and tesseract.js-core 6.0.0 (Apache-2.0), Korean traineddata (Apache-2.0) distributed in @tesseract.js-data/kor 1.0.0, 4.0.0_best_int. Sources https://github.com/naptha/tesseract.js https://github.com/naptha/tesseract.js-core https://github.com/naptha/tessdata https://github.com/tesseract-ocr/tessdata_fast
+Changes: bundled local language and WASM worker, initialization uses language code for embedded models. Added image tiling and local preview. License files and bundled third-party notices included.

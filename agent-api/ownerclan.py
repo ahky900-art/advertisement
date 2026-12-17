@@ -362,7 +362,7 @@ def banner(image,sale):
     return canvas
 
 def detail_image_url(value):
-    """Use remote HTTPS image sources only; never fetch detail URLs server-side."""
+    """Use remote HTTPS image sources only; OCR downloads additionally require the trusted photo host allowlist."""
     if not isinstance(value,str): return None
     value=value.strip()
     if chr(92) in value or any(ord(c)<32 for c in value): return None
@@ -488,6 +488,52 @@ def notice_fields(schema,kind):
             unknown.append((raw+' / '+label)[:65])
         else: result[key]=label or key
     return result,unknown
+
+
+FOOD_LABELS={
+    'foodItem':('품목 또는 명칭','품목명','품명','제품명'),
+    'weight':('포장 단위별 중량','중량','내용량','무게'),
+    'amount':('포장 단위별 수량','수량'),
+    'size':('포장 단위별 크기','크기','사이즈'),
+    'packDateText':('제조연월일','제조일자','제조일'),
+    'consumptionDateText':('소비기한','품질유지기한'),
+    'producer':('생산자','생산자명'),
+    'relevantLawContent':('세부 품목군별 표시사항','관련법상 표시사항'),
+    'productComposition':('상품 구성','제품 구성','구성품'),
+    'keep':('보관 방법 또는 취급 방법','보관방법','보관 방법','보관법'),
+    'adCaution':('소비자 안전을 위한 주의사항','섭취 시 주의사항','주의사항'),
+    'customerServicePhoneNumber':('소비자 상담 관련 전화번호','소비자상담실','소비자상담 전화번호')
+}
+
+def food_data(x,fields):
+    labels=dict(fields)
+    for date in ('packDate','consumptionDate'):
+        if date+'Text' in labels: labels.pop(date,None)
+    for old in ('expirationDate','expirationDateText'): labels.pop(old,None)
+    cleaned=supplier_detail(x.get('content'))['html']
+    source=html.unescape(re.sub('<[^>]*>','\n',cleaned))
+    lines=[' '.join(t.split()) for t in source.splitlines() if t.strip()]
+    all_labels={compact(t) for group in FOOD_LABELS.values() for t in group}
+    values={}
+    for key,names in FOOD_LABELS.items():
+        if key not in labels: continue
+        labels[key]=names[0]
+        hits=set()
+        for i,line in enumerate(lines):
+            pair=re.split('[:：]',line,maxsplit=1)
+            if compact(pair[0]) not in {compact(t) for t in names}: continue
+            val=(pair[1].strip() if len(pair)==2 else '') or (lines[i+1] if i+1<len(lines) else '')
+            if val and compact(val) not in all_labels and not re.search('[:：]',val) and len(val)<=300:
+                hits.add(val)
+        if len(hits)==1: values[key]=hits.pop()
+    name=x.get('name') or ''
+    if name: values.setdefault('foodItem',name)
+    counts=re.findall(r'(?<![\d.])\d+\s*(?:미|마리|개|팩|봉|포|입)(?![가-힣])',name)
+    if len(counts)==1 and not re.search(r'[+~×*/]|\d\s*[-xX]\s*\d',name):
+        values.setdefault('amount',counts[0])
+    if values.get('relevantLawContent') in ('해당 없음','해당없음'):
+        labels.pop('relevantLawContent',None)
+    return labels,values,'\n'.join(lines)
 
 def make_router(commerce_token,commerce):
     r=APIRouter(prefix='/ownerclan',dependencies=[Depends(require_admin)])
@@ -776,7 +822,14 @@ def make_router(commerce_token,commerce):
         if not isinstance(raw,dict) or raw.get('key')!=p.key: raise HTTPException(502,'상품 상세 응답 불일치')
         detail=supplier_detail(raw.get('content'))
         return {'images':detail['images'],'omitted':detail['omitted'],'has_detail':bool(detail['html'].strip())}
-    def automatic_metadata(x, answers=None):
+    @r.post('/ocr-image')
+    def ocr_image(p:ProductKey):
+        images=supplier_detail(saved(p.key).get('content'))['images']
+        if len(images)!=1: raise HTTPException(400,'단일 상세 이미지 상품만 자동 인식합니다.')
+        im=photo(images[0])
+        return {'jpeg':base64.b64encode(jpeg(im)).decode('ascii')}
+
+    def automatic_metadata(x, answers=None, *, trial=False):
         answers=answers or {}
         def ask(stage, prompt, **details):
             raise HTTPException(409, {"ai_stage":stage,"prompt":prompt,**details})
@@ -838,6 +891,14 @@ def make_router(commerce_token,commerce):
         source=html.unescape(re.sub(r'<[^>]+>','\n',str(x.get('content') or '')))
         aliases={'itemName':'품명','modelName':'모델명','material':'재질','component':'구성품','size':'크기','importDeclaration':'수입신고','releaseDateText':'출시연월','manufacturer':'제조자','producer':'제조국','warrantyPolicy':'품질 보증 기준','afterServiceDirector':'A/S 담당자 및 연락처'}
         known={'itemName':x.get('name'),'modelName':x.get('model'),'manufacturer':x.get('production'),'producer':x.get('production') if kind in ('FOOD','GENERAL_FOOD','DIET_FOOD') else x.get('origin'),'productName':x.get('name')}
+        if kind=='FOOD':
+            ocr=answers.get('ocr','')
+            if not isinstance(ocr,str) or len(ocr)>30000: raise HTTPException(400,'OCR 텍스트 길이 오류')
+            evidence=x if not ocr else dict(x,content=clean_detail(x.get('content'))+'<br>'+html.escape(ocr))
+            labels_by_key,food_values,source=food_data(evidence,labels_by_key)
+            example[field_key]=dict.fromkeys(labels_by_key,'')
+            aliases={}
+            known.update(food_values)
         notice={'productInfoProvidedNoticeType':example['productInfoProvidedNoticeType']}
         missing=[]
         for key,fields in example.items():
@@ -846,7 +907,7 @@ def make_router(commerce_token,commerce):
             for field,old in fields.items():
                 value=known.get(field)
                 labels=[aliases.get(field),labels_by_key[field]]
-                if not value:
+                if not value and kind!="FOOD":
                     for label in dict.fromkeys(filter(None,labels)):
                         match=re.search(re.escape(label)+r'[ \t]*[:：][ \t]*([^\n]+)',source)
                         if match:
@@ -868,9 +929,14 @@ def make_router(commerce_token,commerce):
                     if isinstance(value,str) and value.strip() and len(value)<=500 and value.strip() in source:
                         notice[key][field]=value.strip()
                     else: unresolved.append(field)
-            if unresolved:
+            if unresolved and not trial:
                 field_details={f:labels_by_key[f] for f in unresolved}
-                ask('notice','공급사 원문에서 각 필드의 실제 값을 그대로 추출. 없는 값은 빈 문자열. 추측 금지. JSON {"notice":{"필드명":"원문 값"}}만 반환. 필드: '+json.dumps(field_details,ensure_ascii=False)+' 원문: '+source[:10000],fields=field_details)
+                images=len(supplier_detail(x.get('content'))['images'])
+                if kind=='FOOD' and images==1 and 'ocr' not in answers:
+                    ask('ocr','상세 이미지 확인',fields=field_details)
+                if not source.strip():
+                    raise HTTPException(409,dict(ai_stage='notice',fields=field_details,prompt='',no_text=True,images=images))
+                ask('notice','공급사 원문에서 각 필드의 실제 값을 그대로 추출. 없는 값은 빈 문자열. 추측 금지. JSON {"notice":{"필드명":"원문 값"}}만 반환. 필드: '+json.dumps(field_details,ensure_ascii=False)+' 원문: '+source[:10000],fields=field_details,images=images)
         sub=notice[field_key]
         if 'importDeclaration' in sub:
             declaration=compact(sub['importDeclaration'])
@@ -882,7 +948,7 @@ def make_router(commerce_token,commerce):
         delivery['deliveryFee']={'deliveryFeeType':'FREE'}
         return {'leafCategoryId':category,'deliveryInfo':delivery,'detailAttribute':{'afterServiceInfo':after,'minorPurchasable':not x['adultOnly'],'originAreaInfo':origin,'productInfoProvidedNotice':notice},'smartstoreChannelProduct':{'naverShoppingRegistration':True}}
 
-    def publish_impl(p:Publish, *, check_only=False):
+    def publish_impl(p:Publish, *, check_only=False, trial=False):
         if not check_only and (not p.approved or os.getenv('OWNERCLAN_ENABLE_WRITES')!='1'): raise HTTPException(403,'실제 등록 비활성화 또는 승인 필요')
         # Validate durable storage before any upstream request.
         with ledger(not check_only) as (c,ph,table):
@@ -897,13 +963,17 @@ def make_router(commerce_token,commerce):
         x=eligible(raw,p.settings.minimum,p.settings.maximum,p.settings.margin,p.settings.fee)
         if not x or x['cost']!=p.expected_cost or x['sale']!=p.expected_sale: raise HTTPException(409,'저장된 상품의 판매 조건 또는 가격 불일치: 다시 검색 및 승인')
         if x.get('fixedPrice') and float(x['fixedPrice'])!=x['sale']: raise HTTPException(400,'소비자 준수 가격이 계산 판매가와 다릅니다. 가격 정책 확인 필요')
-        m=p.metadata or automatic_metadata(x,p.ai_answers)
+        m=p.metadata or automatic_metadata(x,p.ai_answers,trial=trial)
         if not all(k in m for k in ('leafCategoryId','deliveryInfo','detailAttribute','smartstoreChannelProduct')) or not x.get('content'): raise HTTPException(400,'검증된 필수 상품 정보 및 원본 상세 설명 필요')
         a=m['detailAttribute']; delivery=m['deliveryInfo']
         if not isinstance(m['smartstoreChannelProduct'],dict): raise HTTPException(400,'스마트스토어 채널 정보 오류')
         if not isinstance(a,dict) or not all(k in a for k in ('productInfoProvidedNotice','originAreaInfo','afterServiceInfo','minorPurchasable')): raise HTTPException(400,'고시/원산지/AS/미성년자 구매 정보 필요')
         if not all(isinstance(a.get(k),dict) and a[k] for k in ('productInfoProvidedNotice','originAreaInfo','afterServiceInfo')) or not isinstance(a.get('minorPurchasable'),bool): raise HTTPException(400,'상품별 고시·원산지·AS 및 미성년자 구매 가능 여부를 실제 정보로 작성하세요')
         if not isinstance(delivery,dict) or delivery.get('deliveryFee',{}).get('deliveryFeeType')!='FREE': raise HTTPException(400,'판매가는 공급 배송비 포함 기준: 무료 배송 정책을 확인하세요')
+        if not p.metadata and p.ai_answers.get('ocr') and not check_only:
+            summary=json.dumps(a['productInfoProvidedNotice'],ensure_ascii=False,sort_keys=True)
+            if p.ai_answers.get('review')!=summary:
+                raise HTTPException(409,dict(ai_stage='review',prompt=summary))
         category=str(m['leafCategoryId'])
         if not category.isdigit(): raise HTTPException(400,'네이버 카테고리 ID 확인 필요')
         cat=naver('GET','/v1/categories/'+category)
@@ -933,6 +1003,10 @@ def make_router(commerce_token,commerce):
                 sale=x['sale'],stock=x['stock'],jpegBytes=len(jpeg(original)),detailImages=len(detail['images']),
                 duplicateCheck='ledger+naver' if naver_guard() else 'ledger',
                 writesConfigured=os.getenv('OWNERCLAN_ENABLE_WRITES')=='1' and (persistent() or naver_guard()))
+        if trial:
+            # Only the dedicated single-product route may send incomplete disclosures.
+            payload['originProduct']['stockQuantity']=0
+            payload['smartstoreChannelProduct']={'channelProductDisplayStatusType':'SUSPENSION','naverShoppingRegistration':False}
         reserve(p.key)
         try:
             result=naver('POST','/v2/products',json=payload)
@@ -945,7 +1019,31 @@ def make_router(commerce_token,commerce):
                 with ledger(True) as (c,ph,table):
                     c.execute(f'UPDATE {table} SET result={ph} WHERE key={ph}',(json.dumps({'error':str(e.detail)},ensure_ascii=False),p.key))
             raise
-        complete(p.key,result); return result
+        complete(p.key,result)
+        if not trial: return result
+        no=str(result.get('originProductNo') or '') if isinstance(result,dict) else ''
+        report=dict(key=p.key,sellerCode='OC_'+p.key,state='UNKNOWN')
+        if not re.fullmatch('[1-9][0-9]*',no): return report
+        report.update(originProductNo=no,smartstoreChannelProductNo=str(result.get('smartstoreChannelProductNo') or ''),state='CREATED_UNVERIFIED')
+        try:
+            data=naver('GET','/v2/products/origin-products/'+no)
+            origin=data['originProduct']
+            channel=data.get('smartstoreChannelProduct') or {}
+            code=origin['detailAttribute']['sellerCodeInfo']['sellerManagementCode']
+            report.update(stock=origin.get('stockQuantity'),status=origin.get('statusType'),
+                          display=channel.get('channelProductDisplayStatusType'),returnedCode=code)
+            if code==report['sellerCode'] and report['stock']==0 and report['status']=='OUTOFSTOCK' and report['display']=='SUSPENSION':
+                report['state']='CREATED_VERIFIED'
+        except HTTPException as e: report['lookupError']=str(e.detail)
+        except (TypeError,KeyError,AttributeError): report['lookupError']='조회 응답 필드 누락'
+        return report
+
+    @r.post('/trial-register')
+    def trial_register(p:Publish):
+        if p.metadata or p.ai_answers or not p.approved or p.settings.limit!=1 or p.settings.keyword!=p.key:
+            raise HTTPException(400,'단일 상품코드로 테스트 등록 승인 필요')
+        return publish_impl(p,trial=True)
+
     @r.post('/preflight')
     def preflight(p:Publish):
         if p.approved:
@@ -992,11 +1090,12 @@ def make_router(commerce_token,commerce):
         return FileResponse(Path(__file__).with_name('webllm-0289.js'),media_type='text/javascript')
     def asset(name,mime):
         def serve_asset():
-            return FileResponse(Path(__file__).with_name(name),media_type=mime)
+            return FileResponse(Path(__file__).parent / name,media_type=mime)
         combined.add_api_route('/ownerclan/'+name,serve_asset,methods=['GET'],include_in_schema=False)
     for filename in ['cpu-v14.js','transformers-v14.js','ort-wasm-simd-threaded.jsep.mjs']:
         asset(filename,'text/javascript')
     asset('ort-wasm-simd-threaded.jsep.wasm','application/wasm')
+    asset('ocr31/korean.js','text/javascript')
     asset('engine-v25.js','text/javascript')
     asset('cpu-v25.js','text/javascript')
     combined.include_router(auth_router)

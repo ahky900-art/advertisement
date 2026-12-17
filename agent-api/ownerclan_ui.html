@@ -1206,7 +1206,7 @@
         <div hidden id="review">
           <section>
             <div class="bar">
-              <h2>추천 상품 검토 · v29</h2>
+              <h2>추천 상품 검토 · v31</h2>
               <button class="secondary right" id="setup">스토어 설정 →</button>
             </div>
             <button id="retry" class="secondary">등록 환경 다시 확인</button>
@@ -1809,6 +1809,24 @@
       // Registration output is separate from the chat prompt. Recover common JSON shapes,
       // but accept only values in the official choices; the server verifies notice evidence.
       $("preflight").onclick=()=>publishRows(rows.filter(r=>r.cb.checked && !r.cb.disabled),true);
+      async function recognizeDetail(r) {
+        if(!window.readKorean) await new Promise((resolve,reject)=>{
+          const js=document.createElement("script");
+          js.src="/ownerclan/ocr31/korean.js";
+          js.onload=resolve; js.onerror=()=>reject(Error("OCR 모듈 로드 실패"));document.head.append(js);
+        });
+        const image=await api("ocr-image",{key:r.x.key});
+        const src="data:image/jpeg;base64,"+image.jpeg;
+        const text=await window.readKorean(src,n=>{r.log.textContent="한국어 OCR "+n+"%"});
+        if(!r.evidence){
+          r.evidence=document.createElement("details");r.log.before(r.evidence);
+        }
+        r.evidence.replaceChildren();
+        node("summary","상세 이미지 및 OCR 원문 · "+text.length+"자",r.evidence);
+        const img=node("img","",r.evidence);img.src=src;img.style.cssText="width:100%;height:auto;max-height:unset";
+        node("pre",text,r.evidence);
+        return text;
+      }
       function parseRegistration(raw, task) {
         raw=String(raw||"").trim();
         const candidates=[];
@@ -1902,6 +1920,18 @@
                   }
                   let task; try { task=JSON.parse(e.message); } catch { throw e; }
                   if (!task.ai_stage) throw e;
+                  if(task.ai_stage==="ocr"){
+                    if(attempt===6 || "ocr" in payload.ai_answers) throw Error("OCR 재시도 한도");
+                    r.log.textContent="상세 이미지 읽는 중";
+                    payload.ai_answers.ocr=await recognizeDetail(r);
+                    continue;
+                  }
+                  if(task.ai_stage==="review"){
+                    if(checkOnly || attempt===6 || !confirm(r.x.name+"\nOCR 값은 오인식될 수 있습니다. 원본과 대조한 후 판매 등록하세요.\n"+JSON.stringify(JSON.parse(task.prompt),null,2)+"\n실제로 등록할까요?")) throw Object.assign(Error("OCR 검토 보류"),{informationMissing:true});
+                    payload.ai_answers.review=task.prompt;
+                    continue;
+                  }
+                  if(task.no_text) throw Object.assign(Error("공급사 상세 텍스트 없음 · 이미지 "+task.images+"장 · "+Object.values(task.fields).join(", ")),{informationMissing:true});
                   const stageName={category:"카테고리",notice_type:"상품정보 고시 유형",notice:"상품정보 고시 필드"}[task.ai_stage]||task.ai_stage;
                   const missingFields=Object.values(task.fields||{}).join(", ");
                   const stageError=()=>Object.assign(Error(stageName+" 확인 필요"+(missingFields?" · "+missingFields:" · "+(task.path||"")+" · 후보 "+Object.values(task.choices||{}).slice(0,6).join(", "))),{informationMissing:true});
@@ -2409,6 +2439,7 @@
             a.querySelector("h3").textContent =
               rows.indexOf(r) + 1 + ". " + x.name;
             if (x.images?.[0]) im.src = x.images[0];
+            if(r.evidence){r.evidence.remove();r.evidence=null;}
             preview.hidden = true;
             preview.dataset.loaded = "";
             preview.replaceChildren();

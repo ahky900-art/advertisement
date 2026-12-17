@@ -1,0 +1,21 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>오너클랜 · 상세 이미지 점검</title>
+<style>body{background:#f3f6fa;color:#152842;font:16px/1.6 system-ui;margin:3vw auto;width:94%}small{color:#076a61;font-weight:700}main{display:grid;grid-template-columns:1fr 1fr;gap:20px}section{background:white;padding:20px;border-radius:16px;overflow:auto;max-height:66vh}img{width:100%}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}b{color:#076a61}button{background:#076a61;color:white;padding:10px;border:0;border-radius:8px} @media(max-width:750px){main{display:block}}</style>
+<small>OWNERCLAN　/　판매 등록 없음</small><h1>상세 이미지와 인식 결과</h1>
+<p>이미지를 직접 선택하거나 아래에 끌어 놓으세요. 인식은 이 브라우저에서 실행됩니다. 숫자와 날짜는 원본과 비교하세요.</p>
+<input type=file accept="image/png,image/jpeg,image/webp" id="file"> <button id="copy">인식 결과 복사</button> <b id="status"></b>
+<p id="labels"></p><main><section><img id="photo" alt="상품 상세 이미지"></section><section><pre id="result"></pre></section></main>
+<script src="korean.js"></script><script>
+const el=id=>document.getElementById(id);
+async function run(url){
+el("photo").src=url; el("status").textContent="준비 중";el("result").textContent="";el("labels").textContent="";
+try{let s=await readKorean(url,n=>el("status").textContent=n+"%");
+el("result").textContent=s;el("status").textContent=s.length+"자 인식";
+const labels=["중량","무게","내용량","수량","크기","제조일","제조연월일","소비기한","품질유지기한","생산자","보관","구성","주의사항","상담"];
+el("labels").textContent="발견한 항목명　"+(labels.filter(k=>s.replace(/\s/g,"").includes(k)).join(" · ")||"일치하는 항목 없음");
+}catch(e){el("status").textContent=e.message}}
+el("copy").onclick=async()=>{await navigator.clipboard.writeText(el("result").textContent);el("copy").textContent="복사 완료"};
+el("file").onchange=e=>run(URL.createObjectURL(e.target.files[0]));
+document.ondragover=e=>e.preventDefault();document.ondrop=e=>{e.preventDefault();if(e.dataTransfer.files.length)run(URL.createObjectURL(e.dataTransfer.files[0]))};
+const auto="__IMAGE__";if(auto.startsWith("data:image/"))run(auto);
+</script></html>
