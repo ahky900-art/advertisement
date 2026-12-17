@@ -428,6 +428,65 @@ def supplier_detail(content):
 
 def clean_detail(content): return supplier_detail(content)['html']
 
+
+NOTICE_PATHS = {
+    'KITCHEN_UTENSILS': r'주방용품|조리기구|주방도구|프라이팬|후라이팬|냄비|도마|식기류',
+    'FASHION_ITEMS': r'패션잡화|패션소품|패션장갑',
+    'SHOES': r'신발|운동화|구두|슬리퍼|샌들',
+    'BAG': r'가방|백팩|숄더백|토트백',
+    'WEAR': r'패션의류|티셔츠|청바지',
+    'FOOD': r'수산물|농산물|축산물|과메기|신선식품',
+    'GENERAL_FOOD': r'가공식품|즉석식품|과자류',
+    'COSMETIC': r'화장품|스킨케어',
+    'FURNITURE': r'가구|책상|침대프레임',
+    'BOOKS': r'도서|서적',
+    'CAR_ARTICLES': r'자동차용품',
+    'SPORTS_EQUIPMENT': r'스포츠용품|운동기구',
+}
+def preferred_notice(choices,path):
+    if len(choices)==1: return next(iter(choices))
+    parts=[compact(t) for t in re.split(r'[>/›]',path) if t.strip()]
+    if not parts: return None
+    if re.search('아동|유아|어린이|키즈|완구|전기|가전|부품|액세서리|의료', ''.join(parts)):
+        return None
+    direct={k for k,v in choices.items() if compact(v.get('productInfoProvidedNoticeTypeName'))==parts[-1]}
+    if len(direct)==1: return direct.pop()
+    hits={k for k,pattern in NOTICE_PATHS.items() if k in choices and any(re.fullmatch(pattern,t) for t in parts)}
+    if len(hits)==1: return hits.pop()
+    return None
+
+LABEL_KEYS={'품명':'itemName','모델명':'modelName','재질':'material','구성품':'component',
+    '크기':'size','제조자':'manufacturer','제조자사':'manufacturer','제조국':'producer',
+    '품질보증기준':'warrantyPolicy','as책임자와전화번호':'afterServiceDirector',
+    'as담당자및연락처':'afterServiceDirector','제품명':'productName','수입자':'importer',
+    '색상':'color','치수':'size','무게':'weight','수입신고':'importDeclaration'}
+def notice_fields(schema,kind):
+    result={}
+    unknown=[]
+    for row in schema.get('productInfoProvidedNoticeContents') or []:
+        if not isinstance(row,dict): return {},['항목 구조']
+        label=str(row.get('fieldName') or '').strip()
+        raw=str(row.get('fieldType') or '').strip()
+        key=''
+        for value in (row.get('fieldKey'),row.get('fieldId'),raw,label):
+            part=str(value or '').split('.')[-1].strip()
+            if not re.fullmatch(r'[a-zA-Z][a-zA-Z0-9_-]*',part): continue
+            if part.upper() in ('TEXT','STRING','BOOLEAN','NUMBER','DATE','INPUT','SELECT','RADIO','CHECKBOX','TEXTAREA','INTEGER','CODE','Y_N','YN','HTML'): continue
+            if part.upper().startswith(kind+'_'): part=part[len(kind)+1:]
+            if not part or part.lower() in ('text','string','boolean','number','date','input','select','radio','checkbox','textarea','integer','code','yn','html'): continue
+            if '_' in part or '-' in part or part.isupper():
+                tokens=re.split('[_-]+',part.lower())
+                part=tokens[0]+''.join(t.capitalize() for t in tokens[1:])
+            key=part[:1].lower()+part[1:]
+            if key in ('constructor','prototype','toString','valueOf') or not re.fullmatch('[a-z][A-Za-z0-9]*',key): key=''; continue
+            break
+        if not key: key=LABEL_KEYS.get(compact(label))
+        if key and key.islower() and LABEL_KEYS.get(compact(label),'').lower()==key: key=LABEL_KEYS[compact(label)]
+        if not key or key in result:
+            unknown.append((raw+' / '+label)[:65])
+        else: result[key]=label or key
+    return result,unknown
+
 def make_router(commerce_token,commerce):
     r=APIRouter(prefix='/ownerclan',dependencies=[Depends(require_admin)])
     snapshots = {}
@@ -739,15 +798,24 @@ def make_router(commerce_token,commerce):
         root=re.split(r'[>/›]',selected.get('wholeCategoryName',''))[0].strip()
         root_id=next((str(c['id']) for c in cats if c.get('wholeCategoryName')==root),None)
         schemas=naver('GET','/v1/products-for-provided-notice',params={'categoryId':root_id} if root_id else {})
-        choices={v['productInfoProvidedNoticeType']:v for v in schemas if v.get('productInfoProvidedNoticeType') and v.get('productInfoProvidedNoticeContents')}
-        kind=answers.get('notice_type')
-        if len(choices)==1: kind=next(iter(choices))
-        if kind not in choices:
-            ask('notice_type','상품에 맞는 법정 고시 유형 선택. JSON {"notice_type":"유형"}. 상품: '+x['name']+' 후보: '+json.dumps({k:v.get('productInfoProvidedNoticeTypeName') for k,v in choices.items()},ensure_ascii=False),choices={k:v.get('productInfoProvidedNoticeTypeName') or k for k,v in choices.items()})
+        choices={v['productInfoProvidedNoticeType']:v for v in schemas if isinstance(v,dict) and v.get('productInfoProvidedNoticeType')}
+        path=selected.get('wholeCategoryName') or leaf
+        if not choices: raise HTTPException(400,'고시 유형 목록 없음 · '+path)
+        kind=preferred_notice(choices,path) or answers.get('notice_type')
+        if not isinstance(kind,str) or kind not in choices:
+            labels={k:v.get('productInfoProvidedNoticeTypeName') or k for k,v in choices.items()}
+            ask('notice_type','상품 분류에 맞는 유형 코드 하나만 JSON으로 반환. {"notice_type":"CODE"} 상품 분류: '+path+' / 공급사 분류: '+leaf+' / 상품명: '+x['name']+' / 후보: '+json.dumps(labels,ensure_ascii=False),choices=labels,path=path)
         parts=kind.lower().split('_'); field_key=parts[0]+''.join(t.title() for t in parts[1:])
-        fields={f['fieldType']:'' for f in choices[kind]['productInfoProvidedNoticeContents'] if f.get('fieldType') and re.fullmatch(r'[a-z][A-Za-z0-9]*',f['fieldType'])}
-        if not fields: raise HTTPException(400,'공식 고시 필드 형식 확인 필요')
-        example={'productInfoProvidedNoticeType':kind,field_key:fields}
+        labels_by_key,unknown=notice_fields(choices[kind],kind)
+        if unknown or not labels_by_key:
+            single=naver('GET','/v1/products-for-provided-notice/'+kind)
+            if isinstance(single,dict) and single.get('productInfoProvidedNoticeType',kind)==kind:
+                alternate,bad=notice_fields(single,kind)
+                if alternate and not bad and len(alternate)>=len(labels_by_key)+len(unknown):
+                    labels_by_key,unknown=alternate,[]
+        if unknown or not labels_by_key:
+            raise HTTPException(400,'고시 항목 매핑 보류 · '+kind+' · '+(', '.join(unknown[:4]) or '응답에 항목 없음'))
+        example={'productInfoProvidedNoticeType':kind,field_key:dict.fromkeys(labels_by_key,'')}
         # Do not copy another SKU's disclosures. Only extract explicitly labelled source values.
         source=html.unescape(re.sub(r'<[^>]+>','\n',str(x.get('content') or '')))
         aliases={'itemName':'품명','modelName':'모델명','material':'재질','component':'구성품','size':'크기','releaseDateText':'출시연월','manufacturer':'제조자','producer':'제조국','warrantyPolicy':'품질 보증 기준','afterServiceDirector':'A/S 담당자 및 연락처'}
@@ -759,10 +827,10 @@ def make_router(commerce_token,commerce):
             values={}
             for field,old in fields.items():
                 value=known.get(field)
-                labels=[aliases.get(field),next((f.get('fieldName') for f in choices[kind]['productInfoProvidedNoticeContents'] if f.get('fieldType')==field),None)]
+                labels=[aliases.get(field),labels_by_key[field]]
                 if not value:
                     for label in dict.fromkeys(filter(None,labels)):
-                        match=re.search(re.escape(label)+r'\s*[:：]\s*([^\n]+)',source)
+                        match=re.search(re.escape(label)+r'[ \t]*[:：][ \t]*([^\n]+)',source)
                         if match:
                             value=match.group(1).strip(); break
                 if value and isinstance(old,str): values[field]=str(value)
@@ -783,17 +851,23 @@ def make_router(commerce_token,commerce):
                         notice[key][field]=value.strip()
                     else: unresolved.append(field)
             if unresolved:
-                field_details={f['fieldType']:f.get('fieldName') or f['fieldType'] for f in choices[kind]['productInfoProvidedNoticeContents'] if f.get('fieldType') in unresolved}
+                field_details={f:labels_by_key[f] for f in unresolved}
                 ask('notice','공급사 원문에서 각 필드의 실제 값을 그대로 추출. 없는 값은 빈 문자열. 추측 금지. JSON {"notice":{"필드명":"원문 값"}}만 반환. 필드: '+json.dumps(field_details,ensure_ascii=False)+' 원문: '+source[:10000],fields=field_details)
+        sub=notice[field_key]
+        if 'importDeclaration' in sub:
+            declaration=compact(sub['importDeclaration'])
+            if declaration in ('신고완료','수입신고완료','예','true'): sub['importDeclaration']=True
+            elif declaration in ('해당없음','아니오','false'): sub['importDeclaration']=False
+            else: raise HTTPException(400,'수입신고 여부 확인 필요')
         d,after=policy
         delivery={k:v for k,v in d.items() if k in ('deliveryAttributeType','deliveryType','deliveryCompany','claimDeliveryInfo')}
         delivery['deliveryFee']={'deliveryFeeType':'FREE'}
         return {'leafCategoryId':category,'deliveryInfo':delivery,'detailAttribute':{'afterServiceInfo':after,'minorPurchasable':not x['adultOnly'],'originAreaInfo':origin,'productInfoProvidedNotice':notice},'smartstoreChannelProduct':{'naverShoppingRegistration':True}}
 
-    def publish_impl(p:Publish):
-        if not p.approved or os.getenv('OWNERCLAN_ENABLE_WRITES')!='1': raise HTTPException(403,'실제 등록 비활성화 또는 승인 필요')
+    def publish_impl(p:Publish, *, check_only=False):
+        if not check_only and (not p.approved or os.getenv('OWNERCLAN_ENABLE_WRITES')!='1'): raise HTTPException(403,'실제 등록 비활성화 또는 승인 필요')
         # Validate durable storage before any upstream request.
-        with ledger(True) as (c,ph,table):
+        with ledger(not check_only) as (c,ph,table):
             if c.execute(f'SELECT COUNT(*) FROM {table}').fetchone()[0]>=100: raise HTTPException(409,'누적 100개 제한')
             if c.execute(f'SELECT 1 FROM {table} WHERE key={ph}',(p.key,)).fetchone(): raise HTTPException(409,'이미 등록 또는 시도한 상품')
         raw=saved(p.key)
@@ -829,10 +903,18 @@ def make_router(commerce_token,commerce):
             urls=[im['url'] for im in d.get('images',[])]
             if len(urls)!=1 or not urls[0].startswith('https://'): raise HTTPException(502,'네이버 이미지 업로드 응답 오류: 등록 기록 확인 필요')
             return urls[0]
-        image=upload('product.jpg',original)
+        image='https://example.invalid/preview.jpg' if check_only else upload('product.jpg',original)
         a=dict(a); a['sellerCodeInfo']={'sellerManagementCode':'OC_'+p.key}
         content=detail['html']
         payload={'originProduct':{'statusType':'SALE','saleType':'NEW','leafCategoryId':category,'name':x['name'],'detailContent':content,'images':{'representativeImage':{'url':image}},'salePrice':x['sale'],'stockQuantity':x['stock'],'deliveryInfo':delivery,'detailAttribute':a},'smartstoreChannelProduct':dict(m['smartstoreChannelProduct'],channelProductDisplayStatusType='ON')}
+        if check_only:
+            json.dumps(payload,allow_nan=False)
+            notice=a['productInfoProvidedNotice']
+            return dict(mode='preflight',created=False,key=p.key,category=category,
+                noticeType=notice.get('productInfoProvidedNoticeType'),originCode=a['originAreaInfo'].get('originAreaCode'),
+                sale=x['sale'],stock=x['stock'],jpegBytes=len(jpeg(original)),detailImages=len(detail['images']),
+                duplicateCheck='ledger+naver' if naver_guard() else 'ledger',
+                writesConfigured=os.getenv('OWNERCLAN_ENABLE_WRITES')=='1' and (persistent() or naver_guard()))
         reserve(p.key)
         try:
             result=naver('POST','/v2/products',json=payload)
@@ -846,6 +928,12 @@ def make_router(commerce_token,commerce):
                     c.execute(f'UPDATE {table} SET result={ph} WHERE key={ph}',(json.dumps({'error':str(e.detail)},ensure_ascii=False),p.key))
             raise
         complete(p.key,result); return result
+    @r.post('/preflight')
+    def preflight(p:Publish):
+        if p.approved:
+            raise HTTPException(400,'사전 점검에는 판매 승인을 보낼 수 없습니다.')
+        return publish_impl(p,check_only=True)
+
     @r.post('/publish')
     def publish(p:Publish):
         try:
