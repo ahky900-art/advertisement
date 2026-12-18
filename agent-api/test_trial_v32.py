@@ -13,6 +13,14 @@ class Trial(unittest.TestCase):
             calls.append(url)
             if url=='/v1/products/search' and 'sellerManagementCode' in kw['json']:
                 return Mock(ok=True,json=lambda:dict(totalElements=0,contents=[]))
+            if mode=='auto' and url=='/v1/products/search':
+                return Mock(ok=True,json=lambda:dict(contents=[dict(originProductNo=i) for i in (1,2)]))
+            if mode=='auto' and url.startswith('/v2/products/origin-products/') and not url.endswith('321'):
+                from test_contact_v37 import product
+                obj=product('02-1234-5678')
+                obj['deliveryInfo']={'claimDeliveryInfo':{'a':1}}
+                obj['detailAttribute']['afterServiceInfo']={'afterServiceTelephoneNumber':'-'}
+                return Mock(ok=True,json=lambda:dict(originProduct=obj))
             if url=='/v2/products':
                 b=kw['json']
                 self.assertEqual(b['originProduct']['stockQuantity'],0)
@@ -43,16 +51,20 @@ class Trial(unittest.TestCase):
             draft=client.post('/ownerclan/food-draft',json={'key':key,'ocr':'중량 200g\n크기 15cm\n보관방법: 냉동보관\n주의사항: 가시 주의'})
             self.assertEqual(draft.status_code,200,draft.text)
             reviewed=draft.json()['values']
-            self.assertEqual(reviewed,dict(weight='200g',size='15cm',productComposition=x['name'],keep='냉동보관',adCaution='가시 주의',customerServicePhoneNumber='000'))
+            self.assertEqual(reviewed,dict(weight='200g',size='15cm',productComposition=x['name'],keep='냉동보관',adCaution='가시 주의',customerServicePhoneNumber='0212345678' if mode=='auto' else ''))
+            reviewed['customerServicePhoneNumber']='0212345678'
             req['ai_answers']={'reviewed_food':reviewed}
+            if mode=='auto':
+                req['ai_answers']['reviewed_food']={k:v for k,v in reviewed.items() if k!='customerServicePhoneNumber'}
             r=client.post(route,json=req)
             if mode=='reject':
                 self.assertIn('weight',r.text);self.assertEqual(r.status_code,400);self.assertIn('상품 미생성',r.text);self.assertFalse(oc.used_keys())
             else:
                 self.assertEqual(r.status_code,200,r.text)
-                self.assertEqual(r.json()['state'],'CREATED_VERIFIED' if mode=='ok' else 'CREATED_UNVERIFIED')
+                self.assertEqual(r.json()['state'],'CREATED_VERIFIED' if mode in ('ok','auto') else 'CREATED_UNVERIFIED')
                 self.assertEqual(client.post(route,json=req).status_code,409)
             self.assertEqual(calls.count('/v2/products'),1)
+    def test_auto(self):self.run_case('auto')
     def test_create(self):self.run_case('ok')
     def test_timeout(self):self.run_case('timeout')
     def test_rejection(self):self.run_case('reject')

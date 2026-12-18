@@ -340,7 +340,7 @@ def complete(key,result):
     with ledger(True) as (c,ph,table): c.execute(f'UPDATE {table} SET state={ph},result={ph} WHERE key={ph}',('registered',json.dumps(result,ensure_ascii=False),key))
 
 def photo(url):
-    u=urlparse(url); hosts={'cdn.ownerclan.com'} | {h.strip().lower() for h in os.getenv('OWNERCLAN_IMAGE_HOSTS','').split(',') if h.strip()}
+    u=urlparse(url); hosts={'cdn.ownerclan.com','iracom.shopon.biz'} | {h.strip().lower() for h in os.getenv('OWNERCLAN_IMAGE_HOSTS','').split(',') if h.strip()}
     if u.scheme!='https' or u.hostname not in hosts or u.username or u.password or u.port not in (None,443): raise HTTPException(400,'OWNERCLAN_IMAGE_HOSTS에 공급사 사진 도메인 등록 필요')
     try:
         with requests.get(url,stream=True,timeout=(5,15),allow_redirects=False) as im:
@@ -510,6 +510,26 @@ FOOD_LABELS={
     'customerServicePhoneNumber':('소비자 상담 관련 전화번호','소비자상담실','소비자상담 전화번호')
 }
 
+def service_phone(value):
+    text=str(value or '').strip()
+    if not re.fullmatch(r'[0-9(). +\-]+',text): return ''
+    num=re.sub(r'[^0-9]','',text)
+    if text.startswith('+82'): num='0'+num[2:].lstrip('0')
+    if not re.fullmatch(r'(?:0[1-9]\d{7,9}|1\d{7})',num) or num.endswith('00000000'): return ''
+    return num
+
+def store_food_phone(category,products):
+    # Only compare published support fields. Never use personal contacts or return addresses.
+    numbers=[]
+    for product in products:
+        if str(product.get('leafCategoryId'))!=str(category): continue
+        a=product.get('detailAttribute') or {}
+        n=a.get('productInfoProvidedNotice') or {}
+        if n.get('productInfoProvidedNoticeType')!='FOOD': continue
+        num=service_phone((n.get('food') or {}).get('customerServicePhoneNumber'))
+        if num: numbers.append(num)
+    return numbers[0] if len(numbers)>=2 and len(set(numbers))==1 else ''
+
 def food_data(x,fields):
     labels=dict(fields)
     for date in ('packDate','consumptionDate'):
@@ -518,6 +538,8 @@ def food_data(x,fields):
     cleaned=supplier_detail(x.get('content'))['html']
     source=html.unescape(re.sub('<[^>]*>','\n',cleaned))
     lines=[' '.join(t.split()) for t in source.splitlines() if t.strip()]
+    starts=[i for i,line in enumerate(lines) if '상품정보제공고시' in compact(line)]
+    if starts: lines=lines[starts[-1]+1:]
     all_labels={compact(t) for group in FOOD_LABELS.values() for t in group}
     values={}
     for key,names in FOOD_LABELS.items():
@@ -531,6 +553,15 @@ def food_data(x,fields):
             if val and compact(val) not in all_labels and not re.search('[:：]',val) and len(val)<=300:
                 hits.add(val)
         if len(hits)==1: values[key]=hits.pop()
+    for line in lines:
+        k,sep,v=re.sub(r'\s+','',line).replace('：',':').partition(':')
+        if not sep: continue
+        if k=='포장단위별용량(중량),수량,크기' and v=='상세설명참조':
+            for f in ('weight','size'):
+                if f in fields: values.setdefault(f,v)
+        if k.startswith('제조연월일') and '품질유지기한' in k and v=='별도표기':
+            for f in ('packDateText','consumptionDateText'):
+                if f in fields: values.setdefault(f,v)
     name=x.get('name') or ''
     if name: values.setdefault('foodItem',name)
     counts=re.findall(r'(?<![\d.])\d+\s*(?:미|마리|개|팩|봉|포|입)(?![가-힣])',name)
@@ -904,6 +935,18 @@ def make_router(commerce_token,commerce):
             example[field_key]=dict.fromkeys(labels_by_key,'')
             aliases={}
             known.update(food_values)
+            phone=service_phone(food_values.get('customerServicePhoneNumber')) or service_phone(os.getenv('OWNERCLAN_CUSTOMER_SERVICE_PHONE'))
+            need_phone='customerServicePhoneNumber' in labels_by_key
+            if need_phone and not phone and (trial or ocr or not supplier_detail(x.get('content'))['images']):
+                def compare_products():
+                    for no in list(dict.fromkeys(map(str,refs)))[:10]:
+                        yield naver('GET','/v2/products/origin-products/'+no).get('originProduct') or {}
+                phone=store_food_phone(category,compare_products())
+            if need_phone:
+                known['customerServicePhoneNumber']=phone
+                if not phone and not trial and (ocr or 'ocr' in answers or not supplier_detail(x.get('content'))['images']):
+                    raise HTTPException(409,'상담번호 자동 확인 불가 · 같은 카테고리 식품 고시 번호가 불일치하거나 2건 미만입니다. OWNERCLAN_CUSTOMER_SERVICE_PHONE 설정 가능')
+
             if trial and 'productComposition' in labels_by_key and food_values.get('amount') and x.get('name'):
                 known['productComposition']=x['name'] if answers.get('ocr') else known.get('productComposition',x['name'])
         notice={'productInfoProvidedNoticeType':example['productInfoProvidedNoticeType']}
@@ -982,6 +1025,8 @@ def make_router(commerce_token,commerce):
                     if not isinstance(v,str) or not v.strip() or len(v)>500:
                         raise HTTPException(400,'식품 고시 값 오류')
                     fields[k]=v.strip()
+                if not service_phone(fields.get('customerServicePhoneNumber')):
+                    raise HTTPException(409,'상담번호 자동 확인 불가 · 등록 보류 · 스토어 공통 번호는 OWNERCLAN_CUSTOMER_SERVICE_PHONE에 한 번 설정할 수 있습니다.')
                 missing=[label for k,label in FOOD_REQUIRED.items() if not str(fields.get(k) or '').strip()]
                 if missing: raise HTTPException(409,'식품 고시 누락 · '+', '.join(missing)+' · 대시보드의 식품 등록 테스트를 이용하세요')
         if not all(k in m for k in ('leafCategoryId','deliveryInfo','detailAttribute','smartstoreChannelProduct')) or not x.get('content'): raise HTTPException(400,'검증된 필수 상품 정보 및 원본 상세 설명 필요')
@@ -991,9 +1036,14 @@ def make_router(commerce_token,commerce):
         if not all(isinstance(a.get(k),dict) and a[k] for k in ('productInfoProvidedNotice','originAreaInfo','afterServiceInfo')) or not isinstance(a.get('minorPurchasable'),bool): raise HTTPException(400,'상품별 고시·원산지·AS 및 미성년자 구매 가능 여부를 실제 정보로 작성하세요')
         if not isinstance(delivery,dict) or delivery.get('deliveryFee',{}).get('deliveryFeeType')!='FREE': raise HTTPException(400,'판매가는 공급 배송비 포함 기준: 무료 배송 정책을 확인하세요')
         if not p.metadata and p.ai_answers.get('ocr') and not check_only:
-            summary=json.dumps(a['productInfoProvidedNotice'],ensure_ascii=False,sort_keys=True)
-            if p.ai_answers.get('review')!=summary:
-                raise HTTPException(409,dict(ai_stage='review',prompt=summary))
+            if p.ai_answers.get('batch_auto') is True and a['productInfoProvidedNotice'].get('productInfoProvidedNoticeType')=='FOOD':
+                food=a['productInfoProvidedNotice']['food']
+                if not all(str(food.get(k) or '').strip() for k in FOOD_REQUIRED) or not service_phone(food.get('customerServicePhoneNumber')):
+                    raise HTTPException(409,'식품 고시 미확인 · 자동 등록 보류')
+            else:
+                summary=json.dumps(a['productInfoProvidedNotice'],ensure_ascii=False,sort_keys=True)
+                if p.ai_answers.get('review')!=summary:
+                    raise HTTPException(409,dict(ai_stage='review',prompt=summary))
         category=str(m['leafCategoryId'])
         if not category.isdigit(): raise HTTPException(400,'네이버 카테고리 ID 확인 필요')
         cat=naver('GET','/v1/categories/'+category)
@@ -1070,9 +1120,7 @@ def make_router(commerce_token,commerce):
             raise HTTPException(400,'이 테스트는 농수산물 FOOD 유형 전용입니다.')
         values={k:n['food'].get(k,'') for k in FOOD_REQUIRED}
         origins={k:'상품명' if k=='productComposition' and v==x['name'] else '상세 설명 또는 이미지' for k,v in values.items() if v}
-        if not values['customerServicePhoneNumber']:
-            values['customerServicePhoneNumber']=a['afterServiceInfo'].get('afterServiceTelephoneNumber','')
-            origins['customerServicePhoneNumber']='스토어 A/S 번호 후보 · 소비자 상담도 받는 번호인지 확인'
+        origins['customerServicePhoneNumber']='공급사 또는 스토어 고시에서 확인' if values['customerServicePhoneNumber'] else '공통 상담번호 미확인'
         # Suggest only unambiguous labelled measurements. Require review before posting.
         for k,pattern in [('weight',r'(?:중량|내용량|무게)\s*[:：|]?\s*(\d+(?:[.,]\d+)?\s*(?:kg|g|㎏|그램))'),('size',r'(?:크기|사이즈)\s*[:：|]?\s*(\d+(?:[.]\d+)?(?:\s*[~×x-]\s*\d+)?\s*(?:cm|mm|㎝))')]:
             hits=set(re.findall(pattern,p.ocr,re.I))
@@ -1125,6 +1173,9 @@ def make_router(commerce_token,commerce):
         return {'items':results,'success':sum(x['ok'] for x in results),'failed':sum(not x['ok'] for x in results)}
     combined=APIRouter()
     from fastapi.responses import FileResponse
+    @combined.get('/ownerclan/auto37',include_in_schema=False)
+    def auto37(): return {'version':37}
+
     @combined.get('/ownerclan/engine-v14.js',include_in_schema=False)
     def model_worker():
         return FileResponse(Path(__file__).with_name('engine-v14.js'),media_type='text/javascript')
