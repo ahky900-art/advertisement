@@ -592,6 +592,27 @@ def fish_unit(name,notice):
     if re.findall(r'(?<![\d.])([0-9]+)\s*(?:미|팩|세트|개|봉|마리)(?![가-힣])',name)!=[count[1]]: return None
     return dict(unitPriceYn=True,totalCapacityValue=int(count[1]),unitCapacity=1,indicationUnit='개')
 
+def labeled_values43(source,fields,aliases):
+    groups={'material':['재질','소재'],'manufacturer':['제조자','제조사','제조자(수입자)'],
+            'producer':['제조국','제조국 또는 원산지'],'modelName':['모델명'],
+            'component':['구성품','제품 구성','상품 구성'],'size':['크기','사이즈','규격'],
+            'releaseDateText':['동일모델의 출시년월','동일모델의 출시연월','출시년월','출시연월'],
+            'warrantyPolicy':['품질보증기준'],'afterServiceDirector':['A/S 책임자와 전화번호','AS 담당자 및 연락처'],
+            'importDeclaration':['수입신고 여부','수입신고']}
+    labels={}
+    for field,label in fields.items():
+        for name in [label,aliases.get(field),*groups.get(field,[])]:
+            if name and compact(name): labels[compact(name)]=field
+    hits={}
+    for line in source.splitlines():
+        pair=re.split('[:：]',line,maxsplit=1)
+        if len(pair)!=2: continue
+        key=compact(pair[0])
+        val=pair[1].strip()
+        if key in labels and val and len(val)<=200 and val not in ('-','미상'):
+            hits.setdefault(labels[key],set()).add(val)
+    return {k:next(iter(v)) for k,v in hits.items() if len(v)==1}
+
 def make_router(commerce_token,commerce):
     r=APIRouter(prefix='/ownerclan',dependencies=[Depends(require_admin)])
     snapshots = {}
@@ -662,6 +683,36 @@ def make_router(commerce_token,commerce):
             return checked(resp)
         except requests.Timeout: raise HTTPException(504,'네이버 API 응답 시간 초과')
         except requests.RequestException: raise HTTPException(502,'네이버 API 연결 실패')
+    @r.post('/search-keys')
+    def search_keys(s:Search):
+        if not compact(s.keyword): raise HTTPException(400,'검색어 필요')
+        used=used_keys()
+        auth=token()
+        for i,(count,seconds) in enumerate(((min(s.limit,10),25),(min(s.limit,3),45))):
+            select='key name price shippingFee' if not i else 'key name'
+            query=('query { allItems(first: '+str(count)+', status: available, search: '+
+                   json.dumps(s.keyword,ensure_ascii=False)+') { edges { node { '+select+' } } } }')
+            try:
+                result=gql(query,auth,read_timeout=seconds)
+                break
+            except HTTPException as exc:
+                if exc.status_code!=504: raise
+                if i: raise HTTPException(504,'오너클랜 목록 조회 25초 및 축소 재조회 45초 모두 시간 초과 · 등록 요청 0건 · -Key로 목록 생략 가능')
+                time.sleep(1)
+        edges=(result.get('allItems') or {}).get('edges')
+        if not isinstance(edges,list): raise HTTPException(502,'상품 목록 응답 오류')
+        rows={}
+        for edge in edges[:count]:
+            x=edge.get('node') or {}
+            key=x.get('key')
+            if not key or key in used or not x.get('name'): continue
+            rows[key]=x
+        def rank(row):
+            try: cost=float(row['price'])+float(row.get('shippingFee') or 0)
+            except (ValueError,TypeError,KeyError): cost=float('inf')
+            return (bool(mismatch(row,s.keyword)),cost)
+        return dict(items=sorted(rows.values(),key=rank),reduced=bool(i),found=len(edges))
+
     @r.post('/search')
     def search(s:Search):
         supplied = s.model_fields_set if hasattr(s,'model_fields_set') else s.__fields_set__
@@ -683,7 +734,7 @@ def make_router(commerce_token,commerce):
             remaining=deadline-time.monotonic()
             if remaining<2: raise HTTPException(504,'검색 처리 시간 한도 도달')
             calls += 1
-            return gql(q,t,read_timeout=min(12,max(1,int(remaining)-1)))
+            return gql(q,t,read_timeout=min(25 if 'allItems(' in q else 12,max(1,int(remaining)-1)))
         def listing(n,cursor=None):
             args=f'first: {n}, status: available, minPrice: {s.minimum}, maxPrice: {s.maximum}, search: {json.dumps(s.keyword,ensure_ascii=False)}'
             if cursor: args+=', after: '+json.dumps(cursor)
@@ -973,6 +1024,13 @@ def make_router(commerce_token,commerce):
 
             if trial and 'productComposition' in labels_by_key and food_values.get('amount') and x.get('name'):
                 known['productComposition']=x['name'] if answers.get('ocr') else known.get('productComposition',x['name'])
+        else:
+            ocr=answers.get('ocr','')
+            if not isinstance(ocr,str) or len(ocr)>30000: raise HTTPException(400,'OCR 텍스트 길이 오류')
+            if ocr: source+='\n'+ocr
+            extracted=labeled_values43(source,labels_by_key,aliases)
+            for k,v in extracted.items():
+                if not known.get(k): known[k]=v
         notice={'productInfoProvidedNoticeType':example['productInfoProvidedNoticeType']}
         missing=[]
         for key,fields in example.items():
@@ -981,11 +1039,6 @@ def make_router(commerce_token,commerce):
             for field,old in fields.items():
                 value=known.get(field)
                 labels=[aliases.get(field),labels_by_key[field]]
-                if not value and kind!="FOOD":
-                    for label in dict.fromkeys(filter(None,labels)):
-                        match=re.search(re.escape(label)+r'[ \t]*[:：][ \t]*([^\n]+)',source)
-                        if match:
-                            value=match.group(1).strip(); break
                 if value and isinstance(old,str): values[field]=str(value)
                 elif field in ('returnCostReason','noRefundReason','qualityAssuranceStandard','compensationProcedure','troubleShootingContents') : values[field]='0'
                 else: missing.append(field)
@@ -1003,10 +1056,10 @@ def make_router(commerce_token,commerce):
                     if isinstance(value,str) and value.strip() and len(value)<=500 and value.strip() in source:
                         notice[key][field]=value.strip()
                     else: unresolved.append(field)
-            if unresolved and not trial:
+            if unresolved and (not trial or kind!='FOOD'):
                 field_details={f:labels_by_key[f] for f in unresolved}
                 images=len(supplier_detail(x.get('content'))['images'])
-                if kind=='FOOD' and images==1 and 'ocr' not in answers:
+                if images==1 and 'ocr' not in answers:
                     ask('ocr','상세 이미지 확인',fields=field_details)
                 if not source.strip():
                     raise HTTPException(409,dict(ai_stage='notice',fields=field_details,prompt='',no_text=True,images=images))
@@ -1059,7 +1112,7 @@ def make_router(commerce_token,commerce):
         if not isinstance(a,dict) or not all(k in a for k in ('productInfoProvidedNotice','originAreaInfo','afterServiceInfo','minorPurchasable')): raise HTTPException(400,'고시/원산지/AS/미성년자 구매 정보 필요')
         if not all(isinstance(a.get(k),dict) and a[k] for k in ('productInfoProvidedNotice','originAreaInfo','afterServiceInfo')) or not isinstance(a.get('minorPurchasable'),bool): raise HTTPException(400,'상품별 고시·원산지·AS 및 미성년자 구매 가능 여부를 실제 정보로 작성하세요')
         if not isinstance(delivery,dict) or delivery.get('deliveryFee',{}).get('deliveryFeeType')!='FREE': raise HTTPException(400,'판매가는 공급 배송비 포함 기준: 무료 배송 정책을 확인하세요')
-        if not p.metadata and p.ai_answers.get('ocr') and not check_only:
+        if not trial and not p.metadata and p.ai_answers.get('ocr') and not check_only:
             if p.ai_answers.get('batch_auto') is True and a['productInfoProvidedNotice'].get('productInfoProvidedNoticeType')=='FOOD':
                 food=a['productInfoProvidedNotice']['food']
                 if not all(str(food.get(k) or '').strip() for k in FOOD_REQUIRED) or not service_phone(food.get('customerServicePhoneNumber')):
@@ -1180,7 +1233,7 @@ def make_router(commerce_token,commerce):
     def trial_register(p:Publish):
         if p.ai_answers.get('trial_stock_one') is not True:
             raise HTTPException(400,'재고 1개 테스트 승인 필요 · v39로 실행하세요')
-        if p.metadata or set(p.ai_answers)-{'reviewed_food','trial_stock_one'} or not p.approved or p.settings.limit!=1 or p.settings.keyword!=p.key:
+        if p.metadata or set(p.ai_answers)-{'reviewed_food','trial_stock_one','ocr'} or not p.approved or p.settings.limit!=1 or p.settings.keyword!=p.key:
             raise HTTPException(400,'단일 상품코드로 테스트 등록 승인 필요')
         return publish_impl(p,trial=True)
 
@@ -1222,6 +1275,8 @@ def make_router(commerce_token,commerce):
         return {'items':results,'success':sum(x['ok'] for x in results),'failed':sum(not x['ok'] for x in results)}
     combined=APIRouter()
     from fastapi.responses import FileResponse
+    @combined.get('/ownerclan/auto43',include_in_schema=False)
+    def auto43(): return {'version':43}
     @combined.get('/ownerclan/auto39',include_in_schema=False)
     def auto39(): return {'version':39}
     @combined.get('/ownerclan/auto38',include_in_schema=False)
