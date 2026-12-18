@@ -278,7 +278,7 @@ class Publish(Candidate):
 class FoodDraft(ProductKey):
     ocr:str=Field(default='',max_length=30000)
 
-FOOD_REQUIRED={'weight':'중량','size':'크기','productComposition':'상품 구성','keep':'보관 방법','adCaution':'소비자 안전 주의사항','customerServicePhoneNumber':'소비자 상담 전화번호'}
+FOOD_REQUIRED={'packDateText':'제조연월일','consumptionDateText':'소비기한 또는 품질유지기한','producer':'생산자','weight':'중량','size':'크기','productComposition':'상품 구성','keep':'보관 방법','adCaution':'소비자 안전 주의사항','customerServicePhoneNumber':'소비자 상담 전화번호'}
 
 class BatchPublish(BaseModel):
     items:list[Publish]=Field(min_length=1,max_length=10)
@@ -503,7 +503,7 @@ FOOD_LABELS={
     'size':('포장 단위별 크기','크기','사이즈'),
     'packDateText':('제조연월일','제조일자','제조일'),
     'consumptionDateText':('소비기한','품질유지기한'),
-    'producer':('생산자','생산자명'),
+    'producer':('생산자','생산자명','생산자/수입자'),
     'relevantLawContent':('세부 품목군별 표시사항','관련법상 표시사항'),
     'productComposition':('상품 구성','제품 구성','구성품'),
     'keep':('보관 방법 또는 취급 방법','보관방법','보관 방법','보관법'),
@@ -571,6 +571,18 @@ def food_data(x,fields):
     if values.get('relevantLawContent') in ('해당 없음','해당없음'):
         labels.pop('relevantLawContent',None)
     return labels,values,'\n'.join(lines)
+
+def validate_food_notice(notice):
+    if notice.get('productInfoProvidedNoticeType')!='FOOD': return
+    fields=notice.get('food')
+    if not isinstance(fields,dict): raise HTTPException(409,'식품 고시 본문 누락')
+    missing=[]
+    for k,label in {**FOOD_REQUIRED,'foodItem':'품목명','amount':'수량'}.items():
+        if k in ('packDateText','consumptionDateText') and fields.get(k[:-4]): continue
+        v=fields.get(k)
+        if not isinstance(v,str) or not v.strip() or v.strip()=='-': missing.append(label)
+    if missing: raise HTTPException(409,'식품 고시 누락 · '+', '.join(missing))
+    if not service_phone(fields.get('customerServicePhoneNumber')): raise HTTPException(409,'상담번호 자동 확인 불가')
 
 def fish_unit(name,notice):
     # Count individual fish only when title and notice agree on a single quantity.
@@ -941,6 +953,8 @@ def make_router(commerce_token,commerce):
             ocr=answers.get('ocr','')
             if not isinstance(ocr,str) or len(ocr)>30000: raise HTTPException(400,'OCR 텍스트 길이 오류')
             evidence=x if not ocr else dict(x,content=clean_detail(x.get('content'))+'<br>'+html.escape(ocr))
+            # Include required fields even when the category response omits them.
+            labels_by_key={'foodItem':'품목 또는 명칭','amount':'수량',**FOOD_REQUIRED,**labels_by_key}
             labels_by_key,food_values,source=food_data(evidence,labels_by_key)
             example[field_key]=dict.fromkeys(labels_by_key,'')
             aliases={}
@@ -1064,6 +1078,7 @@ def make_router(commerce_token,commerce):
         detail=supplier_detail(x['content'])
         if not detail['html'].strip() or detail['omitted']:
             raise HTTPException(400,'공급사 상세 설명 또는 이미지 주소 확인 필요: 누락된 이미지가 있는 상품은 등록하지 않습니다.')
+        validate_food_notice(a['productInfoProvidedNotice'])
         original=photo(x['images'][0])
         # Reserve before external writes, retain ambiguous attempts for manual reconciliation.
         def upload(filename,picture):
@@ -1164,7 +1179,7 @@ def make_router(commerce_token,commerce):
     @r.post('/trial-register')
     def trial_register(p:Publish):
         if p.ai_answers.get('trial_stock_one') is not True:
-            raise HTTPException(400,'재고 1개 테스트 승인 필요 · v38로 실행하세요')
+            raise HTTPException(400,'재고 1개 테스트 승인 필요 · v39로 실행하세요')
         if p.metadata or set(p.ai_answers)-{'reviewed_food','trial_stock_one'} or not p.approved or p.settings.limit!=1 or p.settings.keyword!=p.key:
             raise HTTPException(400,'단일 상품코드로 테스트 등록 승인 필요')
         return publish_impl(p,trial=True)
@@ -1207,6 +1222,8 @@ def make_router(commerce_token,commerce):
         return {'items':results,'success':sum(x['ok'] for x in results),'failed':sum(not x['ok'] for x in results)}
     combined=APIRouter()
     from fastapi.responses import FileResponse
+    @combined.get('/ownerclan/auto39',include_in_schema=False)
+    def auto39(): return {'version':39}
     @combined.get('/ownerclan/auto38',include_in_schema=False)
     def auto38(): return {'version':38}
     @combined.get('/ownerclan/auto37',include_in_schema=False)

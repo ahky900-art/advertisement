@@ -28,6 +28,10 @@ class Trial(unittest.TestCase):
                 self.assertGreater(oc.datetime.fromisoformat(b['originProduct']['saleStartDate']),oc.datetime.now(oc.timezone.utc))
                 self.assertEqual(b['smartstoreChannelProduct'],dict(channelProductDisplayStatusType='SUSPENSION',naverShoppingRegistration=False))
                 info=b['originProduct']['detailAttribute']['productInfoProvidedNotice']['food']
+                self.assertNotIn('packDate',info)
+                self.assertNotIn('consumptionDate',info)
+                self.assertEqual(info['packDateText'],'별도표기')
+                self.assertEqual(info['consumptionDateText'],'별도표기')
                 self.assertEqual(info,dict(foodItem=x['name'],amount='5미',**reviewed))
                 if mode=='reject':return Mock(ok=False,status_code=400,headers={},json=lambda:dict(code='BAD_REQUEST',invalidInputs=[{'name':'weight'}]))
             if url.endswith('/321/change-status'):
@@ -39,7 +43,7 @@ class Trial(unittest.TestCase):
             data={'/v1/products/search':{'contents':[{'originProductNo':1}]},
             '/v1/categories':[dict(id='1',wholeCategoryName='식품'),dict(id='2',wholeCategoryName=x['category']['fullName'],last=True)],
             '/v2/products/origin-products/1':{'originProduct':dict(deliveryInfo={'claimDeliveryInfo':{'a':1}},detailAttribute={'afterServiceInfo':{'afterServiceTelephoneNumber':'000'}})},
-            '/v1/products-for-provided-notice':[dict(productInfoProvidedNoticeType='FOOD',productInfoProvidedNoticeContents=[dict(fieldType='String',fieldName=f) for f in ['foodItem','amount',*oc.FOOD_REQUIRED]])],
+            '/v1/products-for-provided-notice':[dict(productInfoProvidedNoticeType='FOOD',productInfoProvidedNoticeContents=[dict(fieldType='String',fieldName=f) for f in ['foodItem','amount','weight','size','productComposition','keep','adCaution','customerServicePhoneNumber']])],
             '/v1/categories/2':{'last':True},'/v1/product-images/upload':{'images':[{'url':'https://example.org/new.jpg'}]},
             '/v2/products':{'originProductNo':321},
             '/v2/products/origin-products/321':dict(originProduct=dict(statusType='WAIT' if mode=='stopFail' else 'SUSPENSION',stockQuantity=1,detailAttribute=dict(sellerCodeInfo=dict(sellerManagementCode='OC_'+key))),smartstoreChannelProduct=dict(channelProductDisplayStatusType='SUSPENSION'))}[url]
@@ -57,14 +61,20 @@ class Trial(unittest.TestCase):
             self.assertNotIn('/v2/products',calls)
             self.assertEqual(client.post(route,json=req).status_code,409)
             self.assertNotIn('/v1/product-images/upload',calls)
-            draft=client.post('/ownerclan/food-draft',json={'key':key,'ocr':'중량 200g\n크기 15cm\n보관방법: 냉동보관\n주의사항: 가시 주의'})
+            draft=client.post('/ownerclan/food-draft',json={'key':key,'ocr':'중량 200g\n크기 15cm\n보관방법: 냉동보관\n주의사항: 가시 주의\n제조연월일(조장일 또는 생산연도),유통기한 또는 품질유지기한 : 별도표기\n생산자/수입자: 이스턴씨'})
             self.assertEqual(draft.status_code,200,draft.text)
             reviewed=draft.json()['values']
-            self.assertEqual(reviewed,dict(weight='200g',size='15cm',productComposition=x['name'],keep='냉동보관',adCaution='가시 주의',customerServicePhoneNumber='0212345678' if mode=='auto' else ''))
+            self.assertEqual(reviewed,dict(packDateText='별도표기',consumptionDateText='별도표기',producer='이스턴씨',weight='200g',size='15cm',productComposition=x['name'],keep='냉동보관',adCaution='가시 주의',customerServicePhoneNumber='0212345678' if mode=='auto' else ''))
             reviewed['customerServicePhoneNumber']='0212345678'
             req['ai_answers']={'reviewed_food':reviewed,'trial_stock_one':True}
             if mode=='auto':
                 req['ai_answers']['reviewed_food']={k:v for k,v in reviewed.items() if k!='customerServicePhoneNumber'}
+            for f in ('packDateText','consumptionDateText'):
+                incomplete=dict(req['ai_answers']['reviewed_food'])
+                del incomplete[f]
+                denied=client.post(route,json=dict(req,ai_answers=dict(trial_stock_one=True,reviewed_food=incomplete)))
+                self.assertEqual(denied.status_code,409,denied.text)
+                self.assertNotIn('/v1/product-images/upload',calls)
             r=client.post(route,json=req)
             if mode=='reject':
                 self.assertIn('weight',r.text);self.assertEqual(r.status_code,400);self.assertIn('상품 미생성',r.text);self.assertFalse(oc.used_keys())
@@ -74,6 +84,15 @@ class Trial(unittest.TestCase):
                 self.assertEqual(client.post(route,json=req).status_code,409)
             self.assertEqual(calls.count('/v2/products'),1)
             self.assertEqual(calls.count('/v1/products/origin-products/321/change-status'),0 if mode=='reject' else 1)
+    def test_date_pairs(self):
+        fields=dict.fromkeys(oc.FOOD_REQUIRED,'값')
+        fields.update(foodItem='과메기',amount='5미',customerServicePhoneNumber='0212345678')
+        notice=dict(productInfoProvidedNoticeType='FOOD',food=fields)
+        for f in ('packDate','consumptionDate'):
+            fields.pop(f+'Text')
+            with self.assertRaises(oc.HTTPException):oc.validate_food_notice(notice)
+            fields[f]='2026-12-18'
+            oc.validate_food_notice(notice)
     def test_stop_failure(self):self.run_case('stopFail')
     def test_ambiguous_count(self):
         for name in ['과메기 5미 + 10미','과메기 5미 2팩','과메기 10미','과메기 5미×2']:
