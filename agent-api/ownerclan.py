@@ -1,5 +1,6 @@
 """Ownerclan sourcing and explicitly approved Smart Store batch publishing."""
 import threading
+from datetime import datetime,timedelta,timezone
 import os, json, math, sqlite3, secrets, html, time, io, base64, re
 from contextlib import contextmanager
 from PIL import Image, ImageOps, ImageDraw, ImageFont
@@ -571,6 +572,14 @@ def food_data(x,fields):
         labels.pop('relevantLawContent',None)
     return labels,values,'\n'.join(lines)
 
+def fish_unit(name,notice):
+    # Count individual fish only when title and notice agree on a single quantity.
+    food=notice.get('food') or {}
+    count=re.fullmatch(r'([1-9][0-9]{0,3})\s*미',str(food.get('amount') or '').strip())
+    if not count or '과메기' not in name or re.search(r'[+~×*/]|\d\s*[-xX]\s*\d',name): return None
+    if re.findall(r'(?<![\d.])([0-9]+)\s*(?:미|팩|세트|개|봉|마리)(?![가-힣])',name)!=[count[1]]: return None
+    return dict(unitPriceYn=True,totalCapacityValue=int(count[1]),unitCapacity=1,indicationUnit='개')
+
 def make_router(commerce_token,commerce):
     r=APIRouter(prefix='/ownerclan',dependencies=[Depends(require_admin)])
     snapshots = {}
@@ -595,7 +604,8 @@ def make_router(commerce_token,commerce):
     naver_last=0.0
     def naver(method,path,**kwargs):
         nonlocal naver_until,naver_last
-        cacheable=method=='GET' or (path=='/v1/products/search' and not kwargs.get('json',{}).get('sellerManagementCode'))
+        fresh=kwargs.pop('_fresh',False)
+        cacheable=(method=='GET' and not fresh) or (path=='/v1/products/search' and not kwargs.get('json',{}).get('sellerManagementCode'))
         key=(method,path,json.dumps(kwargs,sort_keys=True,default=str)) if cacheable else None
         with naver_lock:
             now=time.monotonic()
@@ -1064,6 +1074,8 @@ def make_router(commerce_token,commerce):
         image='https://example.invalid/preview.jpg' if check_only else upload('product.jpg',original)
         a=dict(a); a['sellerCodeInfo']={'sellerManagementCode':'OC_'+p.key}
         content=detail['html']
+        unit=fish_unit(x['name'],a['productInfoProvidedNotice'])
+        if unit and 'unitCapacity' not in a: a['unitCapacity']=unit
         payload={'originProduct':{'statusType':'SALE','saleType':'NEW','leafCategoryId':category,'name':x['name'],'detailContent':content,'images':{'representativeImage':{'url':image}},'salePrice':x['sale'],'stockQuantity':x['stock'],'deliveryInfo':delivery,'detailAttribute':a},'smartstoreChannelProduct':dict(m['smartstoreChannelProduct'],channelProductDisplayStatusType='ON')}
         if check_only:
             json.dumps(payload,allow_nan=False)
@@ -1075,7 +1087,8 @@ def make_router(commerce_token,commerce):
                 writesConfigured=os.getenv('OWNERCLAN_ENABLE_WRITES')=='1' and (persistent() or naver_guard()))
         if trial:
             # Only the dedicated single-product route may send incomplete disclosures.
-            payload['originProduct']['stockQuantity']=0
+            start=(datetime.now(timezone(timedelta(hours=9)))+timedelta(days=7)).replace(minute=0,second=0,microsecond=0)
+            payload['originProduct'].update(stockQuantity=1,saleStartDate=start.isoformat(),saleEndDate=(start+timedelta(days=1)).isoformat())
             payload['smartstoreChannelProduct']={'channelProductDisplayStatusType':'SUSPENSION','naverShoppingRegistration':False}
         reserve(p.key)
         try:
@@ -1091,20 +1104,39 @@ def make_router(commerce_token,commerce):
                 with ledger(True) as (c,ph,table):
                     c.execute(f'UPDATE {table} SET result={ph} WHERE key={ph}',(json.dumps({'error':str(e.detail)},ensure_ascii=False),p.key))
             raise
-        complete(p.key,result)
-        if not trial: return result
+        if not trial:
+            complete(p.key,result)
+            return result
         no=str(result.get('originProductNo') or '') if isinstance(result,dict) else ''
         report=dict(key=p.key,sellerCode='OC_'+p.key,state='UNKNOWN')
         if not re.fullmatch('[1-9][0-9]*',no): return report
         report.update(originProductNo=no,smartstoreChannelProductNo=str(result.get('smartstoreChannelProductNo') or ''),state='CREATED_UNVERIFIED')
+        report['requestedStart']=start.isoformat()
+        # No retries of the create POST. Only suspend the product just created.
+        for attempt in range(2):
+            try:
+                naver('PUT','/v1/products/origin-products/'+no+'/change-status',json={'statusType':'SUSPENSION'})
+                break
+            except HTTPException as exc:
+                if not attempt and exc.status_code==429:
+                    wait=retry_delay((exc.headers or {}).get('Retry-After'))
+                    if wait<=12:
+                        time.sleep(wait+1)
+                        continue
+                report['suspendError']=str(exc.detail)
+                break
         try:
-            data=naver('GET','/v2/products/origin-products/'+no)
+            complete(p.key,result)
+        except Exception:
+            report['ledgerError']='등록 이력 저장 실패 · 재등록 금지'
+        try:
+            data=naver('GET','/v2/products/origin-products/'+no,_fresh=True)
             origin=data['originProduct']
             channel=data.get('smartstoreChannelProduct') or {}
             code=origin['detailAttribute']['sellerCodeInfo']['sellerManagementCode']
             report.update(stock=origin.get('stockQuantity'),status=origin.get('statusType'),
                           display=channel.get('channelProductDisplayStatusType'),returnedCode=code)
-            if code==report['sellerCode'] and report['stock']==0 and report['status']=='OUTOFSTOCK' and report['display']=='SUSPENSION':
+            if code==report['sellerCode'] and report['stock']==1 and report['status']=='SUSPENSION' and report['display']=='SUSPENSION':
                 report['state']='CREATED_VERIFIED'
         except HTTPException as e: report['lookupError']=str(e.detail)
         except (TypeError,KeyError,AttributeError): report['lookupError']='조회 응답 필드 누락'
@@ -1131,7 +1163,9 @@ def make_router(commerce_token,commerce):
 
     @r.post('/trial-register')
     def trial_register(p:Publish):
-        if p.metadata or set(p.ai_answers)-{'reviewed_food'} or not p.approved or p.settings.limit!=1 or p.settings.keyword!=p.key:
+        if p.ai_answers.get('trial_stock_one') is not True:
+            raise HTTPException(400,'재고 1개 테스트 승인 필요 · v38로 실행하세요')
+        if p.metadata or set(p.ai_answers)-{'reviewed_food','trial_stock_one'} or not p.approved or p.settings.limit!=1 or p.settings.keyword!=p.key:
             raise HTTPException(400,'단일 상품코드로 테스트 등록 승인 필요')
         return publish_impl(p,trial=True)
 
@@ -1173,6 +1207,8 @@ def make_router(commerce_token,commerce):
         return {'items':results,'success':sum(x['ok'] for x in results),'failed':sum(not x['ok'] for x in results)}
     combined=APIRouter()
     from fastapi.responses import FileResponse
+    @combined.get('/ownerclan/auto38',include_in_schema=False)
+    def auto38(): return {'version':38}
     @combined.get('/ownerclan/auto37',include_in_schema=False)
     def auto37(): return {'version':37}
 

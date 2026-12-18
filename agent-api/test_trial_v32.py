@@ -23,11 +23,18 @@ class Trial(unittest.TestCase):
                 return Mock(ok=True,json=lambda:dict(originProduct=obj))
             if url=='/v2/products':
                 b=kw['json']
-                self.assertEqual(b['originProduct']['stockQuantity'],0)
+                self.assertEqual(b['originProduct']['stockQuantity'],1)
+                self.assertEqual(b['originProduct']['detailAttribute']['unitCapacity'],dict(unitPriceYn=True,totalCapacityValue=5,unitCapacity=1,indicationUnit='개'))
+                self.assertGreater(oc.datetime.fromisoformat(b['originProduct']['saleStartDate']),oc.datetime.now(oc.timezone.utc))
                 self.assertEqual(b['smartstoreChannelProduct'],dict(channelProductDisplayStatusType='SUSPENSION',naverShoppingRegistration=False))
                 info=b['originProduct']['detailAttribute']['productInfoProvidedNotice']['food']
                 self.assertEqual(info,dict(foodItem=x['name'],amount='5미',**reviewed))
                 if mode=='reject':return Mock(ok=False,status_code=400,headers={},json=lambda:dict(code='BAD_REQUEST',invalidInputs=[{'name':'weight'}]))
+            if url.endswith('/321/change-status'):
+                self.assertEqual(method,'PUT')
+                self.assertEqual(kw['json'],dict(statusType='SUSPENSION'))
+                if mode=='stopFail': raise oc.requests.Timeout()
+                return Mock(ok=True,json=lambda:{})
             if url.endswith('/321') and mode=='timeout':raise oc.requests.Timeout()
             data={'/v1/products/search':{'contents':[{'originProductNo':1}]},
             '/v1/categories':[dict(id='1',wholeCategoryName='식품'),dict(id='2',wholeCategoryName=x['category']['fullName'],last=True)],
@@ -35,7 +42,7 @@ class Trial(unittest.TestCase):
             '/v1/products-for-provided-notice':[dict(productInfoProvidedNoticeType='FOOD',productInfoProvidedNoticeContents=[dict(fieldType='String',fieldName=f) for f in ['foodItem','amount',*oc.FOOD_REQUIRED]])],
             '/v1/categories/2':{'last':True},'/v1/product-images/upload':{'images':[{'url':'https://example.org/new.jpg'}]},
             '/v2/products':{'originProductNo':321},
-            '/v2/products/origin-products/321':dict(originProduct=dict(statusType='OUTOFSTOCK',stockQuantity=0,detailAttribute=dict(sellerCodeInfo=dict(sellerManagementCode='OC_'+key))),smartstoreChannelProduct=dict(channelProductDisplayStatusType='SUSPENSION'))}[url]
+            '/v2/products/origin-products/321':dict(originProduct=dict(statusType='WAIT' if mode=='stopFail' else 'SUSPENSION',stockQuantity=1,detailAttribute=dict(sellerCodeInfo=dict(sellerManagementCode='OC_'+key))),smartstoreChannelProduct=dict(channelProductDisplayStatusType='SUSPENSION'))}[url]
             return Mock(ok=True,json=lambda:data)
         with tempfile.TemporaryDirectory() as t,patch.dict(os.environ,dict(OWNERCLAN_DB_PATH=t+'/db',OWNERCLAN_DATABASE_URL='',OWNERCLAN_ENABLE_WRITES='1',OWNERCLAN_NAVER_GUARD='1')),patch.object(oc.requests,'request',side_effect=mock),patch.object(oc,'photo',return_value=Image.new('RGB',(200,200))),patch.object(oc.time,'sleep'),patch.object(oc,'token',return_value='mock'),patch.object(oc,'gql',return_value={'item':x}):
             app=FastAPI();app.include_router(oc.make_router(lambda:'mock',''));app.dependency_overrides[oc.require_admin]=lambda:None
@@ -43,6 +50,8 @@ class Trial(unittest.TestCase):
             y=client.post('/ownerclan/inspect-key',json={'key':key}).json()
             req=dict(key=key,settings=dict(keyword=key,limit=1),approved=True,metadata={},expected_cost=y['cost'],expected_sale=y['sale'])
             route='/ownerclan/trial-register'
+            self.assertEqual(client.post(route,json=req).status_code,400)
+            req['ai_answers']={'trial_stock_one':True}
             self.assertEqual(client.post(route,json=dict(req,approved=False)).status_code,400)
             self.assertEqual(client.post('/ownerclan/publish',json=req).status_code,409)
             self.assertNotIn('/v2/products',calls)
@@ -53,7 +62,7 @@ class Trial(unittest.TestCase):
             reviewed=draft.json()['values']
             self.assertEqual(reviewed,dict(weight='200g',size='15cm',productComposition=x['name'],keep='냉동보관',adCaution='가시 주의',customerServicePhoneNumber='0212345678' if mode=='auto' else ''))
             reviewed['customerServicePhoneNumber']='0212345678'
-            req['ai_answers']={'reviewed_food':reviewed}
+            req['ai_answers']={'reviewed_food':reviewed,'trial_stock_one':True}
             if mode=='auto':
                 req['ai_answers']['reviewed_food']={k:v for k,v in reviewed.items() if k!='customerServicePhoneNumber'}
             r=client.post(route,json=req)
@@ -64,6 +73,11 @@ class Trial(unittest.TestCase):
                 self.assertEqual(r.json()['state'],'CREATED_VERIFIED' if mode in ('ok','auto') else 'CREATED_UNVERIFIED')
                 self.assertEqual(client.post(route,json=req).status_code,409)
             self.assertEqual(calls.count('/v2/products'),1)
+            self.assertEqual(calls.count('/v1/products/origin-products/321/change-status'),0 if mode=='reject' else 1)
+    def test_stop_failure(self):self.run_case('stopFail')
+    def test_ambiguous_count(self):
+        for name in ['과메기 5미 + 10미','과메기 5미 2팩','과메기 10미','과메기 5미×2']:
+            self.assertIsNone(oc.fish_unit(name,{'food':{'amount':'5미'}}))
     def test_auto(self):self.run_case('auto')
     def test_create(self):self.run_case('ok')
     def test_timeout(self):self.run_case('timeout')
