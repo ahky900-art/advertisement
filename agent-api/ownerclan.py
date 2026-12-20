@@ -633,9 +633,46 @@ def make_router(commerce_token,commerce):
     def saved(key):
         with snapshot_lock:
             entry=snapshots.get(key)
-            if not entry or time.monotonic()-entry[0]>1800:
-                raise HTTPException(409,'검색 시 저장된 상세 정보 없음 또는 만료(30분). 다시 검색하세요.')
-            return entry[1].copy()
+            if entry and time.monotonic()-entry[0]<=1800 and str(entry[1].get('content') or '').strip():
+                return entry[1].copy()
+        # Search may only have fetched the list. A worker restart also clears this cache.
+        # Fetch without holding the shared lock; never call the publish route recursively.
+        data=gql('query { item(key: '+json.dumps(key)+') { '+FIELDS+' content } }',token())
+        raw=data.get('item') if isinstance(data,dict) else None
+        if not isinstance(raw,dict) or raw.get('key')!=key:
+            raise HTTPException(409,'오너클랜 상세 재조회 실패 · 판매 가능 상품 코드 확인 불가')
+        raw=normalize_images(raw)
+        if not str(raw.get('content') or '').strip():
+            raise HTTPException(409,'오너클랜 재조회 결과 상세 설명 없음')
+        remember(raw)
+        return raw.copy()
+
+    @r.post('/auto-confirm')
+    def auto_confirm(p:ProductKey):
+        # Verify only the origin number returned for this registration.
+        with ledger() as (c,ph,table):
+            row=c.execute(f'SELECT state,result FROM {table} WHERE key={ph}',(p.key,)).fetchone()
+        if not row or row[0]!='registered':
+            return dict(verified=False,reason='생성 기록 미확정')
+        result=json.loads(row[1] or '{}')
+        no=str(result.get('originProductNo') or '')
+        channel_no=str(result.get('smartstoreChannelProductNo') or '')
+        if not all(re.fullmatch('[1-9][0-9]*',v) for v in (no,channel_no)):
+            return dict(verified=False,reason='생성 응답의 상품 번호 누락')
+        data=naver('GET','/v2/products/origin-products/'+no,_fresh=True)
+        origin=data.get('originProduct') or {}
+        channel=data.get('smartstoreChannelProduct') or {}
+        code=((origin.get('detailAttribute') or {}).get('sellerCodeInfo') or {}).get('sellerManagementCode')
+        stock=origin.get('stockQuantity')
+        status=origin.get('statusType')
+        display=channel.get('channelProductDisplayStatusType')
+        linked=channel.get('channelProductNo') or channel.get('smartstoreChannelProductNo')
+        ok=(code=='OC_'+p.key and status=='SALE' and display=='ON' and type(stock) is int and stock>0
+            and (linked is None or str(linked)==channel_no))
+        return dict(verified=ok,key=p.key,originProductNo=no,smartstoreChannelProductNo=channel_no,
+                    status=status,display=display,stock=stock,reason='' if ok else '판매·전시·재고·관리코드 확인 필요')
+
+
     naver_lock=threading.RLock()
     naver_cache={}
     naver_until=0.0
@@ -1101,6 +1138,9 @@ def make_router(commerce_token,commerce):
             if c.execute(f'SELECT COUNT(*) FROM {table}').fetchone()[0]>=100: raise HTTPException(409,'누적 100개 제한')
             if c.execute(f'SELECT 1 FROM {table} WHERE key={ph}',(p.key,)).fetchone(): raise HTTPException(409,'이미 등록 또는 시도한 상품')
         raw=saved(p.key)
+        if p.settings.keyword!=p.key:
+            reason=mismatch(raw,p.settings.keyword)
+            if reason: raise HTTPException(409,reason)
         if naver_guard():
             existing=naver('POST','/v1/products/search',json=dict(searchKeywordType='SELLER_CODE',sellerManagementCode='OC_'+p.key,page=1,size=1))
             if not isinstance(existing,dict) or type(existing.get('totalElements')) is not int or existing.get('totalElements')!=0 or existing.get('contents'):

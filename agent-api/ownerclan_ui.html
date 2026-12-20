@@ -891,7 +891,7 @@
                     maxlength="100"
                     placeholder="어떤 상품을 찾으세요?" /></label
                 ><label
-                  >추천 수 (1~10)<input
+                  >목표 수 K (1~10)<input
                     id="limit"
                     type="number"
                     min="1"
@@ -916,12 +916,12 @@
                 </button>
               </div>
             </form>
-                        <div id="goal46" style="margin:16px 0;padding:16px;border:1px solid #cad4e5;border-radius:12px">
-              <strong>목표 수만큼 자동 등록</strong>
-              <p>위 검색어와 추천 수를 사용합니다. 목록에서 체크한 상품과 관계없이 최대 50개를 검색하고, 제외된 자리는 다음 후보로 채웁니다.</p>
+                                    <div id="verifiedGoal" style="margin:16px 0;padding:16px;border:1px solid #cad4e5;border-radius:12px">
+              <strong>자동 판매 등록</strong>
+              <p>위 검색어와 추천 수를 사용합니다. 목록에서 체크한 상품과 관계없이 최대 300개를 검색하고, 제외된 자리는 다음 후보로 채웁니다.</p>
               <button type="button" id="goalCheck" class="secondary">K개 사전 점검</button>
-              <button type="button" id="goalLive">K개 일괄 등록 · 즉시 판매 및 전시 요청</button>
-              <p id="goalStatus" role="status">등록 시 계산된 판매가와 재고를 적용합니다. 완료될 때까지 이 창을 유지하세요.</p>
+              <button type="button" id="goalLive">K개 자동 판매 등록</button>
+              <p id="goalStatus" role="status">등록 시 계산된 판매가와 재고를 적용합니다. 실제 판매·전시가 시작됩니다. 완료될 때까지 이 창을 유지하세요.</p>
               <div id="goalLog" style="max-height:320px;overflow:auto;overflow-wrap:anywhere;line-height:1.8;font-size:14px"></div>
             </div>
 
@@ -1226,7 +1226,7 @@
             </p>
             <label class="check"
               ><input id="approveAll" type="checkbox" />추천 상품 전체 선택</label
-            ><a href="/ownerclan/trial33.html" target="_blank" rel="noopener">식품 등록 테스트</a> <button id="preflight" class="secondary">사전 점검 (판매 안 함)</button> <button id="publish" disabled>실제 일괄 등록 (식품 OCR 자동 적용)</button>
+            ><a href="/ownerclan/trial33.html" target="_blank" rel="noopener">식품 등록 테스트</a> <button id="preflight" class="secondary">사전 점검 (판매 안 함)</button> <button id="publish" class="secondary" disabled>체크한 상품만 판매 등록</button> <button type="button" id="reviewAuto">K개 자동 판매 등록 · 체크와 무관하게 검색어로 대체 상품 포함</button>
             <p id="feedback" role="alert"></p>
             <button id="reviewTemplate" class="secondary">공통 등록 정보 적용 / 설정</button>
             <p>추천 상품은 기본 선택됩니다. 등록 정보가 준비된 상품만 실제 등록하며, 최종 확인은 한 번만 진행합니다.</p>
@@ -1814,7 +1814,7 @@
         await publishRows(selected,false,true);
       };
       let publishing = false;
-      // Ownerclan target-count mode, v46
+      // Ownerclan verified listing
       {
         const params=new URLSearchParams(location.search);
         if(params.get("k46") && /^[1-9]$|^10$/.test(params.get("k46"))){
@@ -1906,7 +1906,7 @@
           const out=$("goalStatus"), log=$("goalLog");
           if(!keyword || !Number.isInteger(limit) || limit<1 || limit>10){out.textContent="검색어와 목표 수 1~10을 입력하세요.";return}
           const settings={keyword,limit,scan_limit:50};
-          const mode=live?"실제 판매 등록":"사전 점검";
+          const mode=live?"판매·전시 확인":"사전 점검";
           const seen=new Set(), cursors=new Set();
           let found=0, checked=0, success=0, writes=0, after="", reduced=false, reason="검색 결과 끝";
           const line=t=>node("div",t,log);
@@ -1920,8 +1920,13 @@
             if(!store.connected || !store.guard || (live&&!store.writes)) throw Error("네이버 연결·중복 검사·쓰기 권한 확인 필요");
             do{
               progress("다음 후보 검색 중");
-              const page_size=Math.min(10,50-found);
-              const p=await readApi("search-keys",{...settings,page_size,after,reduced});
+              const page_size=Math.min(10,300-found);
+              let p;
+              try{p=await readApi("search-keys",{...settings,page_size,after,reduced})}
+              catch(err){
+                if(err.status!==504)throw err;
+                p=await readApi("search-keys",{...settings,page_size:1,after,reduced:true});
+              }
               if(!Number.isInteger(p.found)||p.found<0||p.found>page_size||!Array.isArray(p.items)) throw Error("검색 응답 오류");
               found+=p.found; reduced=!!p.reduced;
               for(const x of p.excluded||[]) line(x.key+" · "+x.reason);
@@ -1952,13 +1957,36 @@
                   try{
                     result=await Promise.race([api("publish",{...req,approved:true}),
                       new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error("등록 응답 시간 초과")),180000)})]);
+                  }catch(err){
+                    // A dropped response may follow a successful create. Only GET verification is safe.
+                    if(err.status && err.status<500 || /^네이버 POST \/v2\/products HTTP (400|422)\b/.test(err.message) || /^공급사 사진 처리 실패/.test(err.message))throw err;
+                    let match;
+                    try{match=await readApi("auto-confirm",{key})}catch{}
+                    if(match?.verified!==true || match.key!==key)throw err;
+                    result=match;
                   }finally{clearTimeout(timer)}
                   if(!/^[1-9]\d*$/.test(String(result?.originProductNo))||!/^[1-9]\d*$/.test(String(result?.smartstoreChannelProductNo))) throw Error("네이버 상품번호 확인 불가");
-                  success++;
-                  r.log.textContent="등록 완료 · 스마트스토어 "+result.smartstoreChannelProductNo+" · 원상품 "+result.originProductNo;
+                  const product="OC_"+key+" · 스마트스토어 "+result.smartstoreChannelProductNo+" · 원상품 "+result.originProductNo;
+                  r.log.textContent="생성됨 · "+product+" · 판매 상태 확인 중";
+                  let verified=false, note="";
+                  for(let retry=0;retry<3;retry++){
+                    if(retry)await pause(2000*retry);
+                    try{
+                      const v=await readApi("auto-confirm",{key});
+                      if(v.verified===true && v.key===key && String(v.originProductNo)===String(result.originProductNo) &&
+                        String(v.smartstoreChannelProductNo)===String(result.smartstoreChannelProductNo) &&
+                        v.status==="SALE" && v.display==="ON" && v.stock>0){
+                        success++;verified=true;
+                        r.log.textContent="판매중 · 전시중 · 재고 "+v.stock+" · "+product;
+                        break;
+                      }
+                      note=v.reason||"상태 미확정";
+                    }catch(err){note=err.message;if([401,403,429].includes(err.status))break}
+                  }
+                  if(!verified)throw Error(product+" 생성됨 · "+note);
                 }catch(e){
                   const rejected=e.status===502 && /^네이버 POST \/v2\/products HTTP (400|422)\b/.test(e.message);
-                  if((rejected||[400,409,422].includes(e.status))&&!/등록 기록 확인|재등록 금지|이미지 업로드 응답 오류/.test(e.message)){
+                  if((rejected||/^공급사 사진 처리 실패/.test(e.message)||[400,409,422].includes(e.status))&&!/등록 기록 확인|재등록 금지|이미지 업로드 응답 오류/.test(e.message)){
                     r.log.textContent="등록 제외 · "+e.message;continue;
                   }
                   r.log.textContent="결과 확인 필요 · "+e.message;
@@ -1971,16 +1999,28 @@
               if(!after) break;
               if(!p.found||cursors.has(after)){reason="페이지 반복";break}
               cursors.add(after);
-              if(found>=50){reason="50개 조회 한도";break}
-            }while(found<50);
+              if(found>=300){reason="300개 조회 한도";break}
+            }while(found<300);
           }catch(e){reason="중단 · "+e.message}
           finally{
             progress(reason+" · 부족 "+(limit-success)+"개"+(live?"":" · 판매 등록 없음"));
             publishing=false;$("dashboard").inert=false;
           }
         }
+        const startGoal=live=>{
+          if(!live||!navigator.locks)return runGoal(live);
+          return navigator.locks.request("ownerclan-live",{ifAvailable:true},lock=>{
+            if(!lock){$("goalStatus").textContent="다른 탭에서 등록 중입니다.";return}
+            return runGoal(true);
+          });
+        };
+        $("reviewAuto").onclick=()=>{
+          if(!settings?.keyword){$("feedback").textContent="먼저 검색어를 입력하세요.";page("source");return}
+          $("keyword").value=settings.keyword;$("limit").value=settings.limit;
+          page("source");$("goalLive").scrollIntoView({block:"center"});startGoal(true);
+        };
         $("goalCheck").onclick=()=>runGoal(false);
-        $("goalLive").onclick=()=>runGoal(true);
+        $("goalLive").onclick=()=>startGoal(true);
       }
 
 
@@ -2090,7 +2130,7 @@
               for (let attempt=0; attempt<7; attempt++) {
                 try { d=await api(checkOnly?"preflight":"publish",payload); break; }
                 catch(e) {
-                  if(e.status===429 && !rateRetried && e.retryAfter<=90) {
+                  if(checkOnly && e.status===429 && !rateRetried && e.retryAfter<=90) {
                     rateRetried=true;
                     r.log.textContent=`API 호출 제한 · ${e.retryAfter}초 대기 후 자동 재시도`;
                     $("feedback").textContent=r.log.textContent;
@@ -2150,7 +2190,7 @@
         } finally {
           publishing = false; $("dashboard").inert = false; $("search").disabled = false;
           $("approveAll").checked = false;
-          $("feedback").textContent = `${checkOnly?"사전 점검 종료 (판매 등록 0건) · 통과":"일괄 등록 종료 · 성공"} ${success}개 / 실패 ${failed}개 / 보류 ${deferred}개 / 정보 부족 ${blocked.length}개. ${errors.join(" / ")}`;
+          $("feedback").textContent = `${checkOnly?"사전 점검 종료 (판매 등록 0건) · 통과":"선택 상품 처리 종료 · 생성 응답"} ${success}개 / 실패 ${failed}개 / 보류 ${deferred}개 / 정보 부족 ${blocked.length}개. ${errors.join(" / ")}`;
           syncButtons(); draw();
         }
       }
