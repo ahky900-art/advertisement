@@ -260,6 +260,11 @@ class Search(BaseModel):
     margin:float=Field(default=10,ge=0,le=70)
     fee:float=Field(default=6,ge=0,le=20)
 
+class PageSearch(Search):
+    after:str=Field(default='',max_length=4096)
+    page_size:int=Field(default=10,ge=1,le=10)
+    reduced:bool=False
+
 class ProductKey(BaseModel):
     key:str=Field(min_length=1,max_length=100)
 
@@ -684,35 +689,49 @@ def make_router(commerce_token,commerce):
         except requests.Timeout: raise HTTPException(504,'네이버 API 응답 시간 초과')
         except requests.RequestException: raise HTTPException(502,'네이버 API 연결 실패')
     @r.post('/search-keys')
-    def search_keys(s:Search):
+    def search_keys(s:PageSearch):
         if not compact(s.keyword): raise HTTPException(400,'검색어 필요')
         used=used_keys()
         auth=token()
-        for i,(count,seconds) in enumerate(((min(s.limit,10),25),(min(s.limit,3),45))):
-            select='key name price shippingFee' if not i else 'key name'
+        after=', after: '+json.dumps(s.after) if s.after else ''
+        sizes=((min(s.page_size,3),45),(1,45)) if s.reduced else ((s.page_size,25),(min(3,s.page_size),45))
+        for i,(count,seconds) in enumerate(sizes):
             query=('query { allItems(first: '+str(count)+', status: available, search: '+
-                   json.dumps(s.keyword,ensure_ascii=False)+') { edges { node { '+select+' } } } }')
+                   json.dumps(s.keyword,ensure_ascii=False)+after+
+                   ') { pageInfo { hasNextPage endCursor } edges { node { key name } } } }')
             try:
                 result=gql(query,auth,read_timeout=seconds)
                 break
             except HTTPException as exc:
                 if exc.status_code!=504: raise
-                if i: raise HTTPException(504,'오너클랜 목록 조회 25초 및 축소 재조회 45초 모두 시간 초과 · 등록 요청 0건 · -Key로 목록 생략 가능')
+                if i: raise HTTPException(504,'오너클랜 목록 응답 시간 초과 · 현재 페이지 재조회 실패 · 등록 요청 0건')
                 time.sleep(1)
-        edges=(result.get('allItems') or {}).get('edges')
+        page=result.get('allItems') or {}
+        edges=page.get('edges')
         if not isinstance(edges,list): raise HTTPException(502,'상품 목록 응답 오류')
+        info=page.get('pageInfo') or {}
+        more=bool(info.get('hasNextPage'))
+        end=info.get('endCursor') if more else None
+        issue=''
+        if more and (not end or end==s.after or not edges):
+            issue='오너클랜이 다음 페이지를 표시했으나 유효한 커서가 없습니다.'
+            end=None
+        elif 'hasNextPage' not in info:
+            issue='오너클랜이 다음 페이지 정보를 보내지 않았습니다.'
         rows={}
+        skipped=[]
         for edge in edges[:count]:
             x=edge.get('node') or {}
             key=x.get('key')
-            if not key or key in used or not x.get('name'): continue
+            if not key or key in used or not x.get('name') or key in rows: continue
+            reason=mismatch(x,s.keyword)
+            # The leaf category isn't available until recheck. Defer uncertain suffixes.
+            if reason and reason!='상품명 뒷부분의 품목 확인 필요':
+                skipped.append(dict(key=key,reason=reason))
+                continue
             rows[key]=x
-        def rank(row):
-            try: cost=float(row['price'])+float(row.get('shippingFee') or 0)
-            except (ValueError,TypeError,KeyError): cost=float('inf')
-            return (bool(mismatch(row,s.keyword)),cost)
-        return dict(items=sorted(rows.values(),key=rank),reduced=bool(i),found=len(edges))
-
+        return dict(items=list(rows.values()),reduced=s.reduced or bool(i),found=len(edges),
+                    nextCursor=end,excluded=skipped,warning=issue)
     @r.post('/search')
     def search(s:Search):
         supplied = s.model_fields_set if hasattr(s,'model_fields_set') else s.__fields_set__
@@ -1275,6 +1294,8 @@ def make_router(commerce_token,commerce):
         return {'items':results,'success':sum(x['ok'] for x in results),'failed':sum(not x['ok'] for x in results)}
     combined=APIRouter()
     from fastapi.responses import FileResponse
+    @combined.get('/ownerclan/auto44',include_in_schema=False)
+    def auto44(): return {'version':44}
     @combined.get('/ownerclan/auto43',include_in_schema=False)
     def auto43(): return {'version':43}
     @combined.get('/ownerclan/auto39',include_in_schema=False)
