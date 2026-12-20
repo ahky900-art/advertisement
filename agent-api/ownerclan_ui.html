@@ -916,7 +916,16 @@
                 </button>
               </div>
             </form>
-            <div class="bar" id="recent"></div>
+                        <div id="goal46" style="margin:16px 0;padding:16px;border:1px solid #cad4e5;border-radius:12px">
+              <strong>목표 수만큼 자동 등록</strong>
+              <p>위 검색어와 추천 수를 사용합니다. 목록에서 체크한 상품과 관계없이 최대 50개를 검색하고, 제외된 자리는 다음 후보로 채웁니다.</p>
+              <button type="button" id="goalCheck" class="secondary">K개 사전 점검</button>
+              <button type="button" id="goalLive">K개 일괄 등록 · 즉시 판매 및 전시 요청</button>
+              <p id="goalStatus" role="status">등록 시 계산된 판매가와 재고를 적용합니다. 완료될 때까지 이 창을 유지하세요.</p>
+              <div id="goalLog" style="max-height:320px;overflow:auto;overflow-wrap:anywhere;line-height:1.8;font-size:14px"></div>
+            </div>
+
+<div class="bar" id="recent"></div>
             <div
               style="
                 margin-top: 16px;
@@ -1805,6 +1814,176 @@
         await publishRows(selected,false,true);
       };
       let publishing = false;
+      // Ownerclan target-count mode, v46
+      {
+        const params=new URLSearchParams(location.search);
+        if(params.get("k46") && /^[1-9]$|^10$/.test(params.get("k46"))){
+          $("limit").value=params.get("k46");
+          $("keyword").value=(params.get("q")||"").slice(0,100);
+        }
+        const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+        async function readApi(route,body){
+          try{return await api(route,body)}
+          catch(e){
+            if(e.status!==429 || !(e.retryAfter>0 && e.retryAfter<=90)) throw e;
+            $("goalStatus").textContent="조회 제한 · "+e.retryAfter+"초 후 다시 조회";
+            await pause(1000*(1+e.retryAfter));
+            return api(route,body);
+          }
+        }
+        async function verifyCandidate(r,payload){
+          
+          let d;
+          for (let attempt=0; attempt<7; attempt++) {
+                try { d=await readApi("preflight",payload); break; }
+                catch(e) {
+                  let task; try { task=JSON.parse(e.message); } catch { throw e; }
+                  if (!task.ai_stage) throw e;
+                  if(task.ai_stage==="ocr"){
+                    if(attempt===6 || "ocr" in payload.ai_answers) throw Error("OCR 재시도 한도");
+                    r.log.textContent="상세 이미지 읽는 중";
+                    try {payload.ai_answers.ocr=await recognizeDetail(r)}
+                    catch(err){
+                      if(![502,503,504].includes(err.status) && !(err.status===400 && /OWNERCLAN_IMAGE_HOSTS/.test(err.message))) throw err;
+                      const doc=new DOMParser().parseFromString("<template>"+String(r.x.content||"")+"</template>","text/html");
+                      const imgs=doc.querySelector("template").content.querySelectorAll("img");
+                      if(imgs.length!==1) throw err;
+                      const url=new URL(imgs[0].getAttribute("src")||"",location.href);
+                      if(!["http:","https:"].includes(url.protocol)||url.port||url.username||url.password||!["iracom.shopon.biz","ai.esmplus.com"].includes(url.hostname)) throw err;
+                      url.protocol="https:";
+                      r.log.textContent="서버 사진 오류 · 브라우저 직접 조회 중";
+                      const resp=await fetch(url,{credentials:"omit",referrerPolicy:"no-referrer",redirect:"error",signal:AbortSignal.timeout(30000)});
+                      if(!resp.ok || !/^image\/(jpeg|png|webp)\b/i.test(resp.headers.get("content-type")||"")) throw err;
+                      const reader=resp.body.getReader(), parts=[];
+                      let size=0;
+                      while(true){
+                        const {done,value}=await reader.read();
+                        if(done)break;
+                        if((size+=value.length)>10485760){await reader.cancel();throw Error("이미지 용량 초과")}
+                        parts.push(value);
+                      }
+                      const src=URL.createObjectURL(new Blob(parts,{type:resp.headers.get("content-type")}));
+                      try{payload.ai_answers.ocr=await window.readKorean(src)}finally{URL.revokeObjectURL(src)}
+                    }
+                    continue;
+                  }
+                  if(task.no_text) throw Object.assign(Error("공급사 상세 텍스트 없음 · 이미지 "+task.images+"장 · "+Object.values(task.fields).join(", ")),{informationMissing:true});
+                  const stageName={category:"카테고리",notice_type:"상품정보 고시 유형",notice:"상품정보 고시 필드"}[task.ai_stage]||task.ai_stage;
+                  const missingFields=Object.values(task.fields||{}).join(", ");
+                  const stageError=()=>Object.assign(Error(stageName+" 확인 필요"+(missingFields?" · "+missingFields:" · "+(task.path||"")+" · 후보 "+Object.values(task.choices||{}).slice(0,6).join(", "))),{informationMissing:true});
+                  if(attempt===6) throw stageError();
+                  r.log.textContent="무료 로컬 AI 분석 · "+stageName;
+                  if (!active) { if(worker) stopAI("등록 AI 재시작"); await startModel(!navigator.gpu || !isSecureContext); }
+                  if (!active) throw Error("무료 AI 모델 초기화 실패");
+                  let answer;
+                  for(let retry=0;retry<2;retry++) {
+                    const numbered=retry && task.ai_stage==="notice_type";
+                    const ids=Object.keys(task.choices||{});
+                    const current=numbered?{...task,choices:Object.fromEntries(ids.map((k,i)=>[String(i+1),task.choices[k]])),
+                      prompt:task.prompt.split(" / 후보: ")[0].replace('유형 코드','후보 번호').replace('CODE','번호')+" 후보 "+ids.map((k,i)=>(i+1)+"="+task.choices[k]).join(", ")}:{...task,prompt:task.prompt+(retry?"\n설명 없이 정확한 JSON만 출력. 확인되지 않은 필드 값은 빈 문자열.":"")};
+                    const result=await requestAI({registration:current},180000);
+                    answer=parseRegistration(result.reply,current);
+                    if(numbered) answer=ids[Number(answer)-1] || parseRegistration(result.reply,task);
+                    if(answer!==undefined && (task.ai_stage!=="notice"||Object.keys(answer).length)) break;
+                  }
+                  if(answer===undefined || (task.ai_stage==="notice"&&!Object.keys(answer).length)) throw stageError();
+                  const previous=payload.ai_answers[task.ai_stage];
+                  const merged=task.ai_stage==="notice"?{...previous,...answer}:answer;
+                  if(JSON.stringify(previous)===JSON.stringify(merged)) throw stageError();
+                  payload.ai_answers[task.ai_stage]=merged;
+                }
+              }
+
+          if(d?.mode!=="preflight" || d.created!==false || d.key!==payload.key ||
+             d.sale!==payload.expected_sale || d.duplicateCheck!=="ledger+naver" ||
+             !(d.stock>0) || !d.noticeType) throw Error("가격·재고·중복 점검 응답 확인 필요");
+          if(payload.ai_answers.ocr && d.noticeType!=="FOOD") throw Error("OCR 고시의 개별 검토 필요");
+          return d;
+        }
+        async function runGoal(live){
+          if(publishing || $("search").disabled || !$("find").reportValidity()) return;
+          const keyword=$("keyword").value.trim(), limit=Number($("limit").value);
+          const out=$("goalStatus"), log=$("goalLog");
+          if(!keyword || !Number.isInteger(limit) || limit<1 || limit>10){out.textContent="검색어와 목표 수 1~10을 입력하세요.";return}
+          const settings={keyword,limit,scan_limit:50};
+          const mode=live?"실제 판매 등록":"사전 점검";
+          const seen=new Set(), cursors=new Set();
+          let found=0, checked=0, success=0, writes=0, after="", reduced=false, reason="검색 결과 끝";
+          const line=t=>node("div",t,log);
+          const progress=msg=>out.textContent=mode+" "+success+"/"+limit+"개 · 원본 "+found+" · 검증 "+checked+" · 등록 요청 "+writes+"건 · "+msg;
+          publishing=true;
+          $("dashboard").inert=true;
+          log.replaceChildren();
+          try{
+            progress("스토어 확인 중");
+            const store=await readApi("naver/status",{});
+            if(!store.connected || !store.guard || (live&&!store.writes)) throw Error("네이버 연결·중복 검사·쓰기 권한 확인 필요");
+            do{
+              progress("다음 후보 검색 중");
+              const page_size=Math.min(10,50-found);
+              const p=await readApi("search-keys",{...settings,page_size,after,reduced});
+              if(!Number.isInteger(p.found)||p.found<0||p.found>page_size||!Array.isArray(p.items)) throw Error("검색 응답 오류");
+              found+=p.found; reduced=!!p.reduced;
+              for(const x of p.excluded||[]) line(x.key+" · "+x.reason);
+              for(const {key} of p.items){
+                if(success>=limit) break;
+                if(!key||seen.has(key)) continue;
+                seen.add(key); checked++;
+                progress(key+" 확인 중");
+                const row=node("div","",log), info=node("span",key+" · ",row);
+                const r={log:node("span","상세 확인 중",row)};
+                let req;
+                try{
+                  const x=r.x=await readApi("recheck",{key,settings});
+                  if(x.key!==key||!x.eligible||x.blocked||x.related||!(x.stock>0)||!(x.sale>0)||!Number.isFinite(x.cost)||!(x.estimated_profit>=0)) throw Error("판매 조건 미충족");
+                  info.textContent=key+" · "+x.name+" · "+won(x.sale)+" · ";
+                  req={key,settings,expected_cost:x.cost,expected_sale:x.sale,approved:false,metadata:{},ai_answers:{batch_auto:true}};
+                  const d=await verifyCandidate(r,req);
+                  if(!live){success++;r.log.textContent="사전 점검 통과 · 네이버 생성 전";continue}
+                  if(!d.writesConfigured) throw Object.assign(Error("등록 비활성화"),{status:403});
+                }catch(e){
+                  r.log.textContent="제외 · "+e.message;
+                  if([401,403,429].includes(e.status)||/한도 소진|누적 100개/.test(e.message)) throw e;
+                  continue;
+                }
+                writes++; progress(key+" 판매 등록 요청 중");
+                try{
+                  let timer,result;
+                  try{
+                    result=await Promise.race([api("publish",{...req,approved:true}),
+                      new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error("등록 응답 시간 초과")),180000)})]);
+                  }finally{clearTimeout(timer)}
+                  if(!/^[1-9]\d*$/.test(String(result?.originProductNo))||!/^[1-9]\d*$/.test(String(result?.smartstoreChannelProductNo))) throw Error("네이버 상품번호 확인 불가");
+                  success++;
+                  r.log.textContent="등록 완료 · 스마트스토어 "+result.smartstoreChannelProductNo+" · 원상품 "+result.originProductNo;
+                }catch(e){
+                  const rejected=e.status===502 && /^네이버 POST \/v2\/products HTTP (400|422)\b/.test(e.message);
+                  if((rejected||[400,409,422].includes(e.status))&&!/등록 기록 확인|재등록 금지|이미지 업로드 응답 오류/.test(e.message)){
+                    r.log.textContent="등록 제외 · "+e.message;continue;
+                  }
+                  r.log.textContent="결과 확인 필요 · "+e.message;
+                  throw Error("추가 등록 중단 · 재실행 전 판매자센터에서 OC_"+key+" 확인");
+                }
+              }
+              if(success===limit){reason="목표 달성";break}
+              after=p.nextCursor||"";
+              if(p.warning) reason=p.warning;
+              if(!after) break;
+              if(!p.found||cursors.has(after)){reason="페이지 반복";break}
+              cursors.add(after);
+              if(found>=50){reason="50개 조회 한도";break}
+            }while(found<50);
+          }catch(e){reason="중단 · "+e.message}
+          finally{
+            progress(reason+" · 부족 "+(limit-success)+"개"+(live?"":" · 판매 등록 없음"));
+            publishing=false;$("dashboard").inert=false;
+          }
+        }
+        $("goalCheck").onclick=()=>runGoal(false);
+        $("goalLive").onclick=()=>runGoal(true);
+      }
+
+
       $("reviewTemplate").onclick = () => { if (!$("template").value.trim()) { page("store"); return; } $("applyTemplate").click(); };
       // Registration output is separate from the chat prompt. Recover common JSON shapes,
       // but accept only values in the official choices; the server verifies notice evidence.
