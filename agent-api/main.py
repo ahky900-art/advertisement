@@ -1974,10 +1974,23 @@ def board_turn(req: BoardTurn, request: Request):
                   "messages":[{"role":"system","content":system},
                               {"role":"user","content":json.dumps([req.context,history],ensure_ascii=False)}]})
         if res.status_code==429:
-            code=res.json().get("error",{}).get("code")
+            err=res.json().get("error",{})
+            code=err.get("code")
+            if err.get("type")=="insufficient_quota" or "exceeded your current quota" in str(err.get("message","")).lower():
+                code="insufficient_quota"
             if code in ("insufficient_quota","billing_hard_limit_reached"):
                 raise HTTPException(429,"OpenAI API 사용 잔액 또는 결제 한도 부족 · "+code)
-            raise HTTPException(429,"OpenAI 요청 한도 초과 · 잠시 후 다시 시도하세요.")
+            if model=="gpt-4.1-mini":
+                model="gpt-4o-mini"
+                fallback=json.loads(res.request.body)
+                fallback["model"]=model
+                res=requests.post("https://api.openai.com/v1/chat/completions",
+                    headers={"Authorization":"Bearer "+key},timeout=20,json=fallback)
+            if res.status_code==429:
+                issue=res.json().get("error",{})
+                if issue.get("type")=="insufficient_quota" or issue.get("code")=="insufficient_quota":
+                    raise HTTPException(429,"OpenAI API 사용 잔액 또는 결제 한도 부족")
+                raise HTTPException(429,"OpenAI 요청 한도 초과 · 잠시 후 다시 시도하세요.")
         res.raise_for_status()
         choice = res.json()["choices"][0]
         answer = choice["message"]["content"].strip()
