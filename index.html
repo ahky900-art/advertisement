@@ -28,6 +28,7 @@
 <button data-page="products"><span class="navicon"><svg viewBox="0 0 24 24"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/></svg></span><span>상품 분석</span></button>
 <button data-page="ads"><span class="navicon"><svg viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="m7 14 4-4 3 2 5-7"/></svg></span><span>광고 분석</span></button>
 <button data-page="profitSim"><span class="navicon"><svg viewBox="0 0 24 24"><path d="M3 3v18h18M7 16v-4m5 4V6m5 10V9"/></svg></span><span>광고 손익 시뮬레이션</span></button>
+<button data-page="boardroom"><span class="navicon"><svg viewBox="0 0 24 24"><path d="M3 3v18h18M7 16v-4m5 4V6m5 10V9"/></svg></span><span>AI Boardroom</span></button>
 <button data-page="references"><span class="navicon"><svg viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5z"/><path d="M14 3v5h5M8 12h8M8 16h8"/></svg></span><span>참조사항</span></button>
 <button data-page="recommendations"><span class="navicon">🎯</span><span>상품추천 · AI 콘텐츠</span></button>
 <button data-page="publishing"><span class="navicon">🚀</span><span>상품 및 SNS 콘텐츠 자동화</span></button>
@@ -134,7 +135,34 @@
 <li>온누리전통시장, 과메기 10미 야채세트 표시 구성: 알배추·쌈배추·고추·마늘·마늘쫑·꼬시래기·다시마·김·초장. <a href="https://www.onnuri-sijang.com/onnuri/goods/detail?ctgCd=100101495&goodsCd=100440084" target="_blank" rel="noopener">상품 구성</a></li>
 <li>배달각시, 과메기 야채세트 10미 35,000원 사례 및 야채·해초·초장 구성. <a href="https://gacsi.imweb.me/shop_view/?idx=128" target="_blank" rel="noopener">판매 사례</a></li>
 </ol><p class="sub">자료 해석 유의: Tridge 가격은 2025년 냉동 꽁치 도매 참고가격이며, 대만산 수입원료의 3번고기 납품단가와 동일하다고 볼 수 없습니다. 수율 수치는 판매자 제공 가정으로 계산한 모델이며 실측 계근으로 검증해야 합니다. 야채세트의 가격 차이는 판매가 벤치마크이지 제조원가가 아닙니다.</p></div></section>
-<section class="page" id="profitSim"><style>.nav button[data-page="profitSim"].active{background:#9d164f;box-shadow:none}#profitSim{background:#f9f2f5;border-radius:14px;overflow:hidden}</style><iframe title="광고 손익 시뮬레이션" src="ad-profit.html?v=20261221" loading="lazy" sandbox="allow-scripts" style="width:100%;height:85vh;min-height:510px;border:0;display:block"></iframe></section>
+<section class="page" id="boardroom">
+<style>
+#boardroom{color:#162c41;line-height:1.6;overflow-wrap:anywhere}
+#boardroom header{background:#123547;color:white;padding:22px;border-radius:16px}
+#boardroom h2{color:inherit;margin:4px 0;font-size:25px}
+#boardroom .brgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:12px;margin:14px 0}
+#boardroom article{background:white;padding:16px;border:1px solid #dae4eb;border-radius:14px;margin-bottom:8px}
+#boardroom button,#brAlert button{background:#006e68;color:white;border:none;border-radius:9px;padding:10px 15px;cursor:pointer;margin:4px 5px 4px 0}
+#boardroom button:disabled{opacity:.5}
+#boardroom input,#boardroom select{box-sizing:border-box;border:1px solid #bfcfd8;border-radius:8px;padding:10px;width:100%;margin:5px 0}
+#boardroom p,#brAlert p{white-space:pre-line;margin:7px 0}
+#brAlert{position:fixed;right:16px;top:16px;z-index:2147483646;width:min(375px,90vw);max-height:75vh;overflow:auto;background:#11374a;color:white;padding:18px;border-radius:16px;box-shadow:0 12px 40px #0003}
+#brLog{max-height:55vh;overflow:auto}
+#boardroom #brCEO{background:#e2f6f0;border-color:#81c8bc}
+</style>
+<header><small>GROUP 1　 /　 GPT 전략회의</small><h2>AI Boardroom</h2>마케팅 · 광고운영 · 잠재고객 · 구매 · 재무 · CEO</header>
+<div class="brgrid"><article><b>01　스토어 전체 실적</b>
+<select id="brMode" aria-label="실적 출처"><option>네이버 실시간 조회 · 최근 24시간</option><option>최종보고서 저장 실적</option></select>
+<p id="brStore">회의 시작 시 결제일 기준으로 조회합니다.</p><button id="brSync">실적 새로고침</button></article>
+<article><b>02　광고 손익 가정</b><p id="brSim">시뮬레이션 연결 중</p><button id="brEdit">시뮬레이션 조정 →</button></article></div>
+<article><label>회의 안건<input id="brTopic" maxlength="220" value="과메기 10미 야채세트의 광고 예산을 늘릴까요?"></label>
+<label>회의실 토큰<input id="brKey" type="password" autocomplete="off" placeholder="Render의 BOARDROOM_TOKEN"></label>
+<small>주문자 정보 없이 집계값과 가정, 안건만 GPT에 전달합니다. 개인정보는 입력하지 마세요. 회의당 최대 8회 API 비용이 발생합니다. 실제 광고와 발주는 변경되지 않습니다.</small>
+<p><button id="brRun">전략회의 시작</button><button id="brStop" disabled>중단</button><button id="brNotify">브라우저 알림 허용</button></p>
+<b role="status" id="brStatus">준비 중</b></article>
+<article id="brCEO" hidden></article><div id="brLog" role="log"></div>
+</section>
+<section class="page" id="profitSim"><style>.nav button[data-page="profitSim"].active{background:#9d164f;box-shadow:none}#profitSim{background:#f9f2f5;border-radius:14px;overflow:hidden}</style><iframe title="광고 손익 시뮬레이션" src="ad-profit.html?v=board1" loading="lazy" sandbox="allow-scripts" style="width:100%;height:85vh;min-height:510px;border:0;display:block"></iframe></section>
 <section class="page" id="ads">
 <div class="page-title"><div><h1>광고 분석</h1><div class="sub">네이버 검색광고 계정의 캠페인·광고그룹 실시간 조회</div></div><button class="action" onclick="loadNaverData()">데이터 새로고침 ↻</button></div>
 <div class="notice" id="naverApiNotice">Render 서버 주소가 기본 등록되어 있습니다. 네이버 광고 캠페인·광고그룹을 조회합니다. 과거 KPI·매출 예시값은 실제 광고 실적이 아닙니다.</div>
@@ -337,7 +365,7 @@ document.addEventListener('DOMContentLoaded',function(){
  v.addEventListener('loadeddata',()=>{v.style.display='block';failure.style.display='none';});
  if(v.error){v.style.display='none';failure.style.display='block';}
 });
-const pageNames={recommendations:'상품추천 · AI 콘텐츠',finalReport:'최종보고서 점검',publishing:'상품 및 SNS 콘텐츠 자동화',home:'통합 대시보드',products:'상품 분석',references:'참조사항',ads:'광고 분석',profitSim:'광고 손익 시뮬레이션',instagram:'인스타그램',youtube:'유튜브 영상 조사',calendar:'게시 일정',reports:'성과 리포트',settings:'API 설정',contentStudio:'AI 콘텐츠 제작실'};
+const pageNames={boardroom:'AI Boardroom',recommendations:'상품추천 · AI 콘텐츠',finalReport:'최종보고서 점검',publishing:'상품 및 SNS 콘텐츠 자동화',home:'통합 대시보드',products:'상품 분석',references:'참조사항',ads:'광고 분석',profitSim:'광고 손익 시뮬레이션',instagram:'인스타그램',youtube:'유튜브 영상 조사',calendar:'게시 일정',reports:'성과 리포트',settings:'API 설정',contentStudio:'AI 콘텐츠 제작실'};
 function copyContentPrompt(id){const el=document.getElementById(id);if(!el)return;navigator.clipboard.writeText(el.value).then(()=>alert('프롬프트를 복사했습니다.')).catch(()=>{el.select();document.execCommand('copy');alert('프롬프트를 복사했습니다.');});}
 function previewContentFiles(event){const files=Array.from(event.target.files||[]);const grid=document.getElementById('contentPreviewGrid');if(!grid)return;if(!files.length){grid.innerHTML='<div class="content-tile"><p>아직 등록된 콘텐츠가 없습니다.</p></div>';return;}grid.innerHTML=files.map(file=>{const url=URL.createObjectURL(file);const name=String(file.name).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));const media=file.type.startsWith('video/')?'<video controls style="width:100%;border-radius:8px;max-height:220px" src="'+url+'"></video>':'<img alt="'+name+'" src="'+url+'" style="width:100%;aspect-ratio:1/1;object-fit:contain;background:#f4f7fc;border-radius:8px">';return '<div class="content-tile">'+media+'<h3>'+name+'</h3><p>'+((file.size/1024/1024).toFixed(2))+' MB · 브라우저 임시 미리보기</p></div>';}).join('');}
 function openCompetitorPost(n){const list=document.getElementById('competitorPostList');if(list)list.style.display='none';document.querySelectorAll('.competitor-detail').forEach(el=>el.style.display='none');const target=document.getElementById('competitorPost'+n);if(target){if(!target.querySelector('.competitor-back')){const b=document.createElement('button');b.className='chip competitor-back';b.type='button';b.textContent='← 게시글 목록으로';b.onclick=closeCompetitorPost;target.insertBefore(b,target.firstChild);}target.style.display='block';}document.querySelector('main').scrollTop=0;}function closeCompetitorPost(){document.querySelectorAll('.competitor-detail').forEach(el=>el.style.display='none');document.getElementById('competitorPostList').style.display='block';document.querySelector('main').scrollTop=0;}
@@ -703,4 +731,4 @@ const savedApiBase=getNaverApiBase();const apiInput=document.getElementById('nav
 })();
 </script>
 <!-- frontend publish refresh: product groups + daily Instagram batch UI -->
-</body></html>
+<script src="boardroom.js?v=1"></script></body></html>

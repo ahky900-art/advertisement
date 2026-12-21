@@ -24,11 +24,11 @@ $('reset').onclick=()=>preset(100,1);$('cheap').onclick=()=>preset(80,1);$('bett
 $('fields').oninput=e=>{if(['cl','k'].includes(e.target.id))$('q').value=baseQ()*100;draw()}
 $('c').oninput=$('q').oninput=()=>draw()
 function draw(){
-clearTimeout(pending);pending=setTimeout(simulate,220);state=null;for(let id of ['graph','map','summary','bars','stats','base','point','ex','oc','oq'])T(id,'')
+clearTimeout(pending);pending=setTimeout(simulate,220);state=null;parent.postMessage({kind:"board-sim"},"*");for(let id of ['graph','map','summary','bars','stats','base','point','ex','oc','oq'])T(id,'')
 $('run').disabled=true
 if(![...$('fields').querySelectorAll('input')].every(e=>e.checkValidity())||V('k')>V('cl')||V('cl')>V('imp')||baseQ()>.1){T('read','노출 ≥ 클릭 ≥ 전환을 확인하세요. 이 버전은 기준 CVR 0~10%를 지원합니다.');return}
 let c=V('c'),q=V('q')/100,b=V('b'),m=V('m'),n=Math.floor(b/c),s=n*c,y=n*q,z=y*m-s,r=Math.round(baseQ()*100000)/100000,ref=Math.floor(b/100)*(r*m-100)
-state={n,q,m,s,y};$('run').disabled=!n||n>10000;
+state={n,q,m,s,y};parent.postMessage({kind:"board-sim",b,c,q,m,n,s,z,cl:V("cl"),k:V("k")},"*");$('run').disabled=!n||n>10000;
 if($('run').disabled)T('summary','가상 집행은 1~10,000클릭 범위에서 가능합니다.')
 T('base','기준 CTR '+P(V('cl')/V('imp'))+'　·　기준 CVR '+P(r)+'　·　비교 기준 CPC 100원 (가정)')
 T('oc',W(c));T('oq',P(q))
@@ -69,5 +69,5 @@ let keys=[...freq.keys()].sort((a,b)=>a-b),step=Math.ceil((keys.at(-1)-keys[0]+1
 for(let k of keys){let i=1+Math.sign(k*m-s),id=i+'_'+Math.floor(k/step),r=bins.get(id)||[k,k,0,i];r[1]=k;r[2]+=freq.get(k);bins.set(id,r)}
 $('bars').innerHTML=[...bins.values()].map(([l,h,x,i])=>'<div><span>'+l+(h===l?'':'~'+h)+'건</span><span style="color:'+colors[i]+'">'+W(l*m-s)+(l===h?'':' ~ '+W(h*m-s))+'</span><i style="background:'+colors[i]+';width:'+x/100+'%"></i><b>'+D(x/100)+'%</b></div>').join('')
 }
-$('run').onclick=simulate;draw();simulate();$('warn').remove()
+addEventListener("message",e=>{if(e.source===parent&&e.data==="board-read")draw()});$("run").onclick=simulate;draw();simulate();$('warn').remove()
 </script></html>
