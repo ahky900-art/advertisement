@@ -1973,11 +1973,18 @@ def board_turn(req: BoardTurn, request: Request):
             json={"model":model,"store":False,"max_completion_tokens":1200,
                   "messages":[{"role":"system","content":system},
                               {"role":"user","content":json.dumps([req.context,history],ensure_ascii=False)}]})
+        if res.status_code==429:
+            code=res.json().get("error",{}).get("code")
+            if code in ("insufficient_quota","billing_hard_limit_reached"):
+                raise HTTPException(429,"OpenAI API 사용 잔액 또는 결제 한도 부족 · "+code)
+            raise HTTPException(429,"OpenAI 요청 한도 초과 · 잠시 후 다시 시도하세요.")
         res.raise_for_status()
         choice = res.json()["choices"][0]
         answer = choice["message"]["content"].strip()
         if choice["finish_reason"]!="stop" or not 0<len(answer)<=1800:
             raise ValueError()
+    except HTTPException:
+        raise
     except Exception as exc:
         status = getattr(getattr(exc,"response",None),"status_code",None)
         raise HTTPException(502,"GPT 응답 실패 · "+(str(status) if status else "시간 초과 또는 응답 미완료"))
