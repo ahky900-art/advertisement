@@ -3,11 +3,13 @@ on:
   push:
     paths: ['.github/workflows/customer-capture.yml']
   workflow_dispatch: {}
-permissions: {}
+permissions:
+  contents: read
 jobs:
   capture:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - run: pip install -q playwright pillow
       - run: |
           python - <<'PY'
@@ -16,7 +18,8 @@ jobs:
           import base64,io
           with sync_playwright() as pw:
               p=pw.chromium.launch(channel='chrome').new_page(viewport={'width':1370,'height':950})
-              p.goto('https://ahky900-art.github.io/advertisement/?gap=21#customerLab',wait_until='domcontentloaded')
+              import pathlib
+              p.goto(pathlib.Path('index.html').resolve().as_uri()+'#customerLab',wait_until='domcontentloaded')
               p.click('[data-page=customerLab]')
               for i in [1,2,0]:
                   p.select_option('#gapChoice',index=i)
