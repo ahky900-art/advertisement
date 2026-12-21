@@ -1,4 +1,5 @@
 // Windsor.ai Instagram organic media snapshot; refreshed 2026-11-24. Latest returned media published 2026-11-24.
+window.INSTAGRAM_SNAPSHOT_DATE = "2026-11-24";
 window.INSTAGRAM_MEDIA = [
   {
     "date": "2026-11-24 10:25",
