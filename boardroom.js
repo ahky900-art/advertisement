@@ -14,6 +14,18 @@ const style=document.createElement('style');style.textContent='#brManual textare
 el('Run').closest('article').querySelector('small').textContent='주문자 정보 없이 집계값과 가정만 전달합니다. Gemini는 1회 요청으로 6개 역할·8개 발언을 작성하며 무료 할당량 및 계정 설정에 따릅니다. Plus는 요청문 복사·응답 반영이 필요합니다. 실제 광고·발주는 변경되지 않습니다.'
 const roles=['Muse · 마케팅','Pickle · 광고운영','Critic · 잠재고객 가설','Source · 구매','Ledger · 재무','Muse · 수정 제안','Pickle · 재반론','Judge · CEO']
 const status=t=>el('Status').textContent=t
+const fallback=document.createElement('div');fallback.id='brRecovery';fallback.hidden=true
+fallback.style.cssText='margin-top:8px;display:none'
+const reportButton=document.createElement('button'),plusButton=document.createElement('button')
+reportButton.type=plusButton.type='button'
+reportButton.textContent='최종보고서 기준으로 다시 실행'
+plusButton.textContent='최종보고서 기반 Plus 요청문 생성'
+fallback.append(reportButton,plusButton);el('Status').after(fallback)
+function hideFallback(){fallback.hidden=true;fallback.style.display='none'}
+function showFallback(){fallback.hidden=false;fallback.style.display='block'}
+reportButton.onclick=()=>{el('Mode').selectedIndex=1;run(true)}
+plusButton.onclick=()=>{el('Mode').selectedIndex=1;select.value='plus';select.onchange();run(true)}
+
 const money=x=>Math.round(x).toLocaleString('ko')+'원'
 let sim='',controller
 frame.loading='eager'
@@ -31,12 +43,40 @@ const ping=()=>frame.contentWindow.postMessage('board-read','*')
 frame.addEventListener('load',ping);ping()
 el('Edit').onclick=()=>go('profitSim')
 el('Notify').onclick=async()=>status(window.Notification&&await Notification.requestPermission()==='granted'?'브라우저 알림 허용됨':'화면 알림만 사용합니다.')
-el('Mode').onchange=()=>el('Store').textContent='실적 새로고침 또는 회의 시작을 눌러주세요.'
+el('Mode').onchange=()=>{hideFallback();el('Store').textContent='실적 새로고침 또는 회의 시작을 눌러주세요.'}
 async function call(path,body){
- const r=await fetch(LOCAL_AGENT_API+'/boardroom/'+path,{method:body?'POST':'GET',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.any([controller.signal,AbortSignal.timeout(95000)])})
- const d=await r.json().catch(()=>({}))
- if(!r.ok)throw Error(typeof d.detail==='string'?d.detail:'회의 서버 오류 '+r.status)
- return d
+ const isRead=path==='store'&&!body
+ const attempts=isRead?2:1
+ for(let attempt=0;attempt<attempts;attempt++){
+   if(controller.signal.aborted)throw Error('중단됨')
+   const local=new AbortController()
+   const abort=()=>local.abort()
+   controller.signal.addEventListener('abort',abort,{once:true})
+   const timeout=setTimeout(abort,isRead?70000:95000)
+   const warmup=setTimeout(()=>status(isRead?'스토어 서버 응답 대기 중 · Render 무료 서버는 시작에 시간이 걸릴 수 있습니다.':'Gemini 응답 대기 중'),8000)
+   let r
+   try{
+     const options={method:body?'POST':'GET',signal:local.signal,cache:'no-store'}
+     if(body){options.headers={'Content-Type':'application/json'};options.body=JSON.stringify(body)}
+     r=await fetch(LOCAL_AGENT_API+'/boardroom/'+path,options)
+     if(isRead&&[502,503,504].includes(r.status)&&attempt+1<attempts){
+       status('스토어 응답 지연 · 읽기 전용 조회 한 번 재시도 중…');continue
+     }
+     const d=await r.json().catch(()=>({}))
+     if(!r.ok)throw Error(typeof d.detail==='string'?d.detail:'회의 서버 오류 '+r.status)
+     return d
+   }catch(e){
+     if(controller.signal.aborted)throw Error('중단됨')
+     if(r&&!local.signal.aborted)throw e
+     if(isRead&&attempt+1<attempts){
+        status('스토어 서버 연결 지연 · 읽기 전용 조회 한 번 재시도 중…')
+        continue
+     }
+     throw Error((isRead?'스토어':'Gemini')+(local.signal.aborted?' 응답 시간 초과':' 서버에 연결하지 못했습니다')+' · '+(isRead?'최종보고서 기준으로 진행할 수 있습니다.':'중복 API 호출 방지를 위해 자동 재시도하지 않습니다. Plus 모드로 계속할 수 있습니다.'))
+   }finally{
+      clearTimeout(timeout);clearTimeout(warmup);controller.signal.removeEventListener('abort',abort)
+   }
+ }
 }
 async function storeData(){
  el('Store').textContent='조회 중…'
@@ -74,7 +114,7 @@ function renderTurns(turns,model){
  status('회의 완료 · CEO 권고안 확인 필요')
 }
 function clearMeeting(){el('CEO').hidden=toast.hidden=true;toast.style.display='none';el('Log').replaceChildren()}
-select.onchange=()=>{panel.hidden=true;panel.style.display='none';manualContext='';el('Run').textContent=select.value==='plus'?'Plus 회의 요청문 생성':'Gemini 전략회의 시작';status('회의 방식을 선택했습니다.')}
+select.onchange=()=>{hideFallback();panel.hidden=true;panel.style.display='none';manualContext='';el('Run').textContent=select.value==='plus'?'Plus 회의 요청문 생성':'Gemini 전략회의 시작';status('회의 방식을 선택했습니다.')}
 el('Run').textContent='Gemini 전략회의 시작'
 el('Copy').onclick=async()=>{try{await navigator.clipboard.writeText(el('Prompt').value);status('요청문 복사 완료 · ChatGPT에서 붙여넣으세요.')}catch{el('Prompt').select();status('선택된 요청문을 Ctrl+C로 복사하세요.')}}
 el('Import').onclick=()=>{try{
@@ -87,7 +127,7 @@ el('Import').onclick=()=>{try{
  }catch(e){status('결과 반영 실패 · '+e.message)}}
 async function run(meeting){
  if(controller)return
- controller=new AbortController();lock(true)
+ controller=new AbortController();lock(true);hideFallback()
  try{
  if(meeting){clearMeeting();panel.hidden=true;panel.style.display="none";manualContext=""}
  const topic=el('Topic').value.trim(),scenario=sim
@@ -107,11 +147,12 @@ async function run(meeting){
  el('Paste').value='';panel.hidden=false;panel.style.display='block';status('Plus 요청문 준비 완료 · ChatGPT 응답을 붙여넣으세요.');return
  }
  status('Gemini 회의 생성 중 · 1회 요청으로 8개 발언 작성')
- const d=await call('gemini',{context});controller.signal.throwIfAborted()
+ const d=await call('gemini',{context});if(controller.signal.aborted)throw Error('중단됨')
  renderTurns(d.turns,d.model+' · Gemini 역할별 회의')
  }catch(e){
  if(el('Store').textContent==='조회 중…')el('Store').textContent='조회 미완료'
  status(controller.signal.aborted?'중단됨':e.message)
+ if(!controller.signal.aborted)showFallback()
  }finally{controller=null;lock(false)}
 }
 el('Run').onclick=()=>run(true);el('Sync').onclick=()=>run(false);el('Stop').onclick=()=>controller?.abort()
