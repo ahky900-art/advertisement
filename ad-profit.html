@@ -52,6 +52,13 @@ ys.forEach(t=>{let l=document.createElement('span');l.textContent=t+'%';$('map')
 T('point','선택 조건　'+W(c)+' × CVR '+P(q)+' → '+W(z)+' 예상. '+(n?'이익을 내려면 최소 '+(Math.floor(s/m)+1)+'건의 구매가 필요합니다.':'클릭 확보가 어렵습니다.'))
 }
 let pending
+const radarCVR = new URLSearchParams(location.search).get('radarCVR');
+if(radarCVR!==null&&radarCVR.trim()!==''&&Number.isFinite(Number(radarCVR))&&Number(radarCVR)>=0&&Number(radarCVR)<=10){
+ $('q').value=Number(radarCVR);
+ const note=document.createElement('p');note.style.cssText='padding:10px;border:1px solid #b4ded5;border-radius:8px;background:#eaf8f3;color:#12675e;font-size:13px';
+ note.textContent='수요 레이더 시험 구매율 '+radarCVR+'% 가정 전달 · 나머지 CPC·예산·공헌이익은 아래 가정 입력을 직접 확인하세요. 실제 집행은 아닙니다.';
+ $('fields').before(note);
+}
 function simulate(){
 clearTimeout(pending)
 if(!state||$('run').disabled)return
