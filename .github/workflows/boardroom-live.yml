@@ -22,11 +22,11 @@ jobs:
               b=pw.chromium.launch(channel="chrome",headless=True)
               p=b.new_page(viewport={"width":1600,"height":950})
               for i in range(15):
-                  p.goto('https://ahky900-art.github.io/advertisement/?check=final'+str(i)+'#boardroom',wait_until="domcontentloaded")
+                  p.goto('https://ahky900-art.github.io/advertisement/?check=reconnect'+str(i)+'#boardroom',wait_until="domcontentloaded")
                   p.wait_for_timeout(1500)
-                  if p.locator('#brProvider').count(): break
+                  if p.locator('#brRecovery').count(): break
                   time.sleep(8)
-              assert p.locator('#brProvider').count()==1
+              assert p.locator('#brRecovery').count()==1
               p.click('[data-page=finalReport]')
               p.wait_for_selector('#finalHero')
               hero=p.inner_text('#finalHero')
@@ -49,6 +49,23 @@ jobs:
               assert p.is_visible('#brAlert') and 'UI test only 7' in p.inner_text('#brAlert')
               p.click('#brAlert button:last-child')
               print("PASS Plus prompt, import, and CEO alert (synthetic reply)",flush=True)
+              p.select_option('#brProvider','gemini')
+              p.select_option('#brMode',index=0)
+              failed_reads=[]
+              def drop_read(route):
+                  failed_reads.append(route.request.method)
+                  route.abort()
+              p.route('**/boardroom/store',drop_read)
+              p.click('#brRun')
+              p.wait_for_function("!document.querySelector('#brRun').disabled",timeout=15000)
+              assert failed_reads==['GET','GET']
+              assert p.is_visible('#brRecovery') and '최종보고서 기준' in p.inner_text('#brStatus')
+              p.get_by_role('button',name='최종보고서 기반 Plus 요청문 생성').click()
+              p.wait_for_selector('#brPrompt')
+              assert '최종 8개' in p.locator('#brPrompt').input_value()
+              assert len(failed_reads)==2
+              p.unroute('**/boardroom/store',drop_read)
+              print("PASS connection failure, bounded retry and report-based Plus fallback",flush=True)
               p.select_option('#brProvider','gemini')
               p.select_option('#brMode',index=0)
               responses=[]
