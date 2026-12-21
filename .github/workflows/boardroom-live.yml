@@ -29,6 +29,24 @@ jobs:
                   time.sleep(10)
               assert p.locator('#brKey').count()==0
               p.wait_for_function("document.querySelector('#brSim').textContent.includes('CPC')")
+              # Isolated UI check with synthetic replies before live traffic
+              mock = b.new_page()
+              mock.route("**/boardroom/store",lambda route: route.fulfill(json={"orders":1,"payments":1,"period":"UI test"},headers={"Access-Control-Allow-Origin":"*"}))
+              def reply(route):
+                  if route.request.method=="OPTIONS":
+                      route.fulfill(status=204,headers={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"Content-Type","Access-Control-Allow-Methods":"POST"})
+                  else:
+                      route.fulfill(json={"text":"UI test only","model":"mock"},headers={"Access-Control-Allow-Origin":"*"})
+              mock.route("**/boardroom/turn",reply)
+              mock.goto(p.url,wait_until="domcontentloaded")
+              mock.wait_for_function("document.querySelector('#brSim').textContent.includes('CPC')")
+              mock.select_option('#brMode',index=1)
+              mock.click('#brRun')
+              mock.wait_for_selector('#brAlert',timeout=10000)
+              assert 'UI test only' in mock.inner_text('#brAlert')
+              assert mock.locator('#brLog article b').count()==8
+              print("PASS simulated alert only",flush=True)
+              mock.close()
               responses=[]
               def record(r):
                   if '/boardroom/' in r.url and r.request.method in ('GET','POST'):
