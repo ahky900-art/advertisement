@@ -2,7 +2,7 @@
 const el=id=>document.getElementById('br'+id), frame=document.querySelector('#profitSim iframe')
 el('Key')?.closest('label')?.remove()
 el('Run').textContent='전략회의 시작'
-el('Run').closest('article').querySelector('small').textContent='주문자 정보 없이 집계값과 가정, 안건만 GPT에 전달합니다. 개인정보는 입력하지 마세요. 회의당 최대 8회 유료 호출 · 서버당 시간당 48회 한도 · 주문 집계 1분 캐시. 실제 광고와 발주는 변경되지 않습니다.'
+el('Run').closest('article').querySelector('small').textContent='주문자 정보 없이 집계값과 가정, 안건만 GPT에 전달합니다. 개인정보는 입력하지 마세요. 회의당 8개 발언 · 일시 제한 시 대체 GPT로 1회 재시도 · 서버당 시간당 48개 발언 한도 · 주문 집계 1분 캐시. 실제 광고와 발주는 변경되지 않습니다.'
 const roles=['Muse · 마케팅','Pickle · 광고운영','Critic · 잠재고객 가설','Source · 구매','Ledger · 재무','Muse · 수정 제안','Pickle · 재반론','Judge · CEO']
 const status=t=>el('Status').textContent=t
 const money=x=>Math.round(x).toLocaleString('ko')+'원'
