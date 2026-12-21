@@ -28,6 +28,7 @@
 <button data-page="products"><span class="navicon"><svg viewBox="0 0 24 24"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/></svg></span><span>상품 분석</span></button>
 <button data-page="ads"><span class="navicon"><svg viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="m7 14 4-4 3 2 5-7"/></svg></span><span>광고 분석</span></button>
 <button data-page="profitSim"><span class="navicon"><svg viewBox="0 0 24 24"><path d="M3 3v18h18M7 16v-4m5 4V6m5 10V9"/></svg></span><span>광고 손익 시뮬레이션</span></button>
+<button data-page="customerLab"><span class="navicon"><svg viewBox="0 0 24 24"><path d="M3 3v18h18M7 16v-4m5 4V6m5 10V9"/></svg></span><span>Customer Lab</span></button>
 <button data-page="boardroom"><span class="navicon"><svg viewBox="0 0 24 24"><path d="M3 3v18h18M7 16v-4m5 4V6m5 10V9"/></svg></span><span>AI Boardroom</span></button>
 <button data-page="references"><span class="navicon"><svg viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5z"/><path d="M14 3v5h5M8 12h8M8 16h8"/></svg></span><span>참조사항</span></button>
 <button data-page="recommendations"><span class="navicon">🎯</span><span>상품추천 · AI 콘텐츠</span></button>
@@ -135,6 +136,20 @@
 <li>온누리전통시장, 과메기 10미 야채세트 표시 구성: 알배추·쌈배추·고추·마늘·마늘쫑·꼬시래기·다시마·김·초장. <a href="https://www.onnuri-sijang.com/onnuri/goods/detail?ctgCd=100101495&goodsCd=100440084" target="_blank" rel="noopener">상품 구성</a></li>
 <li>배달각시, 과메기 야채세트 10미 35,000원 사례 및 야채·해초·초장 구성. <a href="https://gacsi.imweb.me/shop_view/?idx=128" target="_blank" rel="noopener">판매 사례</a></li>
 </ol><p class="sub">자료 해석 유의: Tridge 가격은 2025년 냉동 꽁치 도매 참고가격이며, 대만산 수입원료의 3번고기 납품단가와 동일하다고 볼 수 없습니다. 수율 수치는 판매자 제공 가정으로 계산한 모델이며 실측 계근으로 검증해야 합니다. 야채세트의 가격 차이는 판매가 벤치마크이지 제조원가가 아닙니다.</p></div></section>
+<section class="page" id="customerLab">
+<style>
+#gapLab{font:16px/1.6 "Noto Sans CJK KR",sans-serif;color:#18384c;background:#f2f6f9;padding:20px;border-radius:16px}
+#gapLab *{box-sizing:border-box}#gapLab h2{font-size:27px;margin:0 0 12px;color:#123547}#gapLab select,#gapLab input,#gapLab button,.gapLink{font:inherit;border:1px solid #b6ced4;border-radius:8px;padding:8px;background:white;color:#153948;max-width:100%}
+#gapLab button,.gapLink{background:#006e69;color:white;cursor:pointer;padding:10px 16px}
+#gapLab .gapRow{display:flex;flex-wrap:wrap;gap:12px;margin:15px 0}#gapLab article{flex:1 1 140px;background:white;border-radius:12px;padding:15px;border-top:4px solid #11847b}
+#gapLab article:nth-child(3){background:#fff2e6;border-color:#ce6424}#gapLab small{display:block;color:#536777;font-size:14px;margin-bottom:6px}#gapLab input{width:100%;display:block}#gapLab label{flex:1 1 130px}#gapLab output{font-weight:bold;font-size:20px;color:#00675f}#gapLab p{margin:10px 0}
+</style>
+<div id="gapLab"><h2>Customer Lab · 미충족 수요와 판매 기회</h2>
+<label>고객 상황　<select id="gapChoice"><option>혼자 먹는 고객</option><option>과메기 첫 구매자</option><option>나눠 먹는 가구</option></select></label>
+<div class="gapRow" id="gapPath"></div><p id="gapTest"></p>
+<div class="gapRow"><label>대상 방문 수<input id="gapN" type="number" min="0" step="1" value="200"></label><label>기존 구매율 (%)<input id="gapA" type="number" min="0" max="100" step="0.01" value="1"></label><label>시험 구매율 (%)<input id="gapB" type="number" min="0" max="100" step="0.01" value="2"></label><label>시험 객단가 (원)<input id="gapP" type="number" min="0" value="19000"></label></div>
+<output id="gapResult"></output><small>예시 가정 · 방문 수 × 구매율 차이 × 시험 객단가. 기존 상품 대체와 비용은 제외하며 실적에 합산하지 않습니다.</small>
+<button id="gapBoard">검증 안건을 AI Boardroom으로 보내기 →</button></div></section>
 <section class="page" id="boardroom">
 <style>
 #boardroom{color:#162c41;line-height:1.6;overflow-wrap:anywhere}
@@ -282,7 +297,7 @@
 </div>
 <div class="content-grid"><div class="content-tile"><span class="pill">제작 예정</span><h3>과메기 10미 vs 20미</h3><p>구성·양·추천 인원 비교. 구매 선택을 빠르게 돕는 20초 쇼츠.</p></div><div class="content-tile"><span class="pill">제작 예정</span><h3>과메기 손질법</h3><p>손질 전후 차이, 보관법, 먹기 좋은 크기를 설명하는 정보형 영상.</p></div><div class="content-tile"><span class="pill">제작 예정</span><h3>겨울철 과메기 한상</h3><p>야채 세트와 곁들임을 강조하는 식탁·레시피 콘텐츠.</p></div><div class="content-tile"><span class="pill">게시된 영상</span><h3>내 과메기 쇼츠</h3><p>등록한 YouTube Shorts 영상 링크입니다.</p><a href="https://youtube.com/shorts/IHvEovPcb7g?si=CG1KiKI0M-2nzIvG" target="_blank" rel="noopener noreferrer">유튜브 영상 열기 ↗</a></div></div></section>
 <section class="page" id="calendar"><div class="page-title"><div><h1>게시 일정</h1><div class="sub">2026년 11월 · Instagram 애니메이션 릴스 제작·검수·게시 일정</div></div></div><div class="card"><div class="schedule"><div class="schedule-row"><time>11.23</time><span>릴스 · 오늘 과메기 가즈아!</span><span class="status">게시 완료</span></div><div class="schedule-row"><time>11.24</time><span>릴스 · 과메기 어떤 조합으로 먹어야 맛있을까?</span><span class="status">게시 완료</span></div><div class="schedule-row"><time>11.26</time><span>애니메이션 릴스 · 과메기 보관·해동, 배송받은 뒤 어떻게 할까?</span><span class="waiting">제작 예정</span></div><div class="schedule-row"><time>11.28</time><span>애니메이션 릴스 · 과메기 10미 vs 20미, 누구에게 맞을까?</span><span class="waiting">제작 예정</span></div><div class="schedule-row"><time>11.30</time><span>애니메이션 릴스 · 포항 바람 어린이의 겨울 과메기 한상</span><span class="waiting">제작 예정</span></div></div><div class="notice" style="margin-top:12px">게시 완료는 Instagram 계정에서 확인한 11월 23일·24일 게시물 기준입니다. 이후 일정은 애니메이션 릴스 제작 계획이며 실제 게시일은 제작·검수 상황에 따라 조정합니다.</div></div></section>
-<section class="page" id="finalReport"><div class="page-title"><div><h1>최종보고서 요구사항 점검</h1><div class="sub">IMEN491W · 2026.12.13 v2 · 평가항목 1–8 근거 기록, KPI 계산, 7일 Sprint 및 재현성 제출 체크</div></div><span class="pill">수기 증빙 / 검증 필요</span></div><div id="finalReportApp"><p class="sub">보고서 체크리스트를 불러오는 중입니다.</p></div></section>
+<section class="page" id="finalReport"><article style="padding:16px;background:#eff8f7"><b>Funnel · 상품 다변화와 광고 판단</b><p>고객이 원하는 분량과 상품 구성의 차이에서 판매 기회를 찾고, 광고 증액 전 손익을 확인합니다.</p><b>Sprint · 12.21 기능 개선</b><p><button class="gapLink" onclick="go('customerLab')">Customer Lab</button> → <button class="gapLink" onclick="go('profitSim')">손익 시뮬레이션</button> → <button class="gapLink" onclick="go('boardroom')">Gemini 회의와 CEO 권고</button></p></article><div class="page-title"><div><h1>최종보고서 요구사항 점검</h1><div class="sub">IMEN491W · 2026.12.13 v2 · 평가항목 1–8 근거 기록, KPI 계산, 7일 Sprint 및 재현성 제출 체크</div></div><span class="pill">수기 증빙 / 검증 필요</span></div><div id="finalReportApp"><p class="sub">보고서 체크리스트를 불러오는 중입니다.</p></div></section>
 <section class="page" id="reports"><div class="page-title"><div><h1>성과 리포트</h1><div class="sub">광고·상품·소셜 콘텐츠 성과 통합</div></div></div><div class="two-col"><div class="card"><h2>현재 데이터 범위</h2><p class="sub">Instagram 최근 30일 게시물 19건 스냅샷</p><p class="sub">광고·주문·매출: 실제 API 연결 전</p><p class="sub">콘텐츠 제작: 기획·상태 데이터</p></div><div class="card"><h2>리포트 운영 원칙</h2><p class="sub">게시물별 도달 합계와 계정 순도달을 구분하고, 광고 성과와 자연 유입 성과를 분리합니다. 매출 전환은 주문 데이터와 캠페인 태깅을 연결한 뒤 산출합니다.</p></div></div></section>
 <section class="page" id="contentStudio">
 <div class="page-title"><div><h1>AI 콘텐츠 제작실</h1><div class="sub">무료 이미지·영상 제작 도구 연결 및 결과물 관리</div></div><span class="demo">월 제작 예산 $0 · 유료 API 호출 차단</span></div>
@@ -731,4 +746,23 @@ const savedApiBase=getNaverApiBase();const apiInput=document.getElementById('nav
 })();
 </script>
 <!-- frontend publish refresh: product groups + daily Instagram batch UI -->
-<script src="boardroom.js?v=20261223-reconnect"></script></body></html>
+<script src="boardroom.js?v=20261223-reconnect"></script><script>
+(()=>{
+const get=id=>document.getElementById('gap'+id),rows=[
+['혼자 먹는 고객','한 끼 분량','10미 세트는 남길 수 있음','도시락의 1인분 구성 강조','10미 세트와 도시락을 함께 보여 주고 방문자당 전체 주문과 공헌이익을 비교합니다.'],
+['첫 구매자','실패 부담 완화','맛과 먹는 법이 낯섦','소량 체험팩과 쌈 가이드','섭취 가이드 유무에 따라 첫 구매율과 환불률을 비교합니다.'],
+['가족 고객','여러 번 나눠 먹기','개봉 후 보관 부담','분할 진공포장 옵션','분할 포장 선택률과 추가 포장비를 반영한 주문당 이익을 비교합니다.']]
+function draw(){
+let row=rows[get('Choice').selectedIndex]
+get('Path').innerHTML=row.slice(0,4).map((v,i)=>'<article><small>'+['고객 →','원하는 조건 →','Needs Gap 가설 →','판매 기회'][i]+'</small><b>'+v+'</b></article>').join('')
+get('Test').textContent='검증 방법 · '+row[4]
+let inputs=['N','A','B','P'].map(get),[n,a,b,p]=inputs.map(x=>x.valueAsNumber),q=n*(b-a)/100
+let ok=inputs.every(x=>x.value!==''&&x.validity.valid)
+get('Result').textContent=ok?'예상 주문 변화 '+Number(q.toFixed(2))+'건　·　추가 주문 기준 매출 변화 '+Math.round(q*p).toLocaleString('ko')+'원':'방문 수·객단가와 구매율(0~100%)을 확인하세요.'
+get('Board').disabled=!ok
+get('Board').onclick=()=>{document.getElementById('brTopic').value=row.join(' / ')+' 가설 검토. '+n+'명, '+a+'%→'+b+'%, 객단가 '+p+'원 가정. '+get('Result').textContent+'. 대체 구매와 이익을 고려해 실험 여부를 결정해주세요.';go('boardroom')}
+}
+get('Lab').oninput=draw;draw()
+if(location.hash==='#customerLab')go('customerLab')
+})()
+</script></body></html>
