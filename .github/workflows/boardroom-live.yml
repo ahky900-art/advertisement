@@ -3,6 +3,7 @@ on:
   push:
     branches: [main]
     paths: ['.github/workflows/boardroom-live.yml']
+concurrency: boardroom-live-smoke
   workflow_dispatch:
 permissions: {}
 jobs:
@@ -21,7 +22,7 @@ jobs:
               b = pw.chromium.launch(channel="chrome",headless=True)
               p = b.new_page()
               for i in range(12):
-                  p.goto('https://ahky900-art.github.io/advertisement/?boardcheck=2#boardroom',wait_until="domcontentloaded")
+                  p.goto('https://ahky900-art.github.io/advertisement/?boardcheck=3#boardroom',wait_until="domcontentloaded")
                   p.wait_for_timeout(1500)
                   if p.locator('#brRun').count() and not p.locator('#brKey').count():
                       break
