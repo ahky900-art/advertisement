@@ -3,8 +3,8 @@ on:
   push:
     branches: [main]
     paths: ['.github/workflows/boardroom-live.yml']
+  workflow_dispatch: {}
 concurrency: boardroom-live-smoke
-  workflow_dispatch:
 permissions: {}
 jobs:
   live:
