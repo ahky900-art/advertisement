@@ -1890,16 +1890,30 @@ _BOARD_ROLES = [
     "Judge CEO. 앞선 부서 간 쟁점을 조정. 첫줄은 승인, 조건부 승인, 보류, 반려 중 하나와 결정 요약. 다음 줄에 근거, 담당, 기한, 재심 KPI. 근거 부족 시 증액 보류."
 ]
 
-def _board_auth(auth):
-    expected = os.getenv("BOARDROOM_TOKEN", "").strip() or os.getenv("AGENT_ACTION_TOKEN", "").strip()
-    if not expected:
-        raise HTTPException(503, "Render에 BOARDROOM_TOKEN 설정 필요")
-    if not hmac.compare_digest(auth.encode(), ("Bearer "+expected).encode()):
-        raise HTTPException(401, "회의실 접근 토큰을 확인하세요.")
+from threading import Lock
+from collections import deque
+from fastapi import Request
+_board_lock = Lock()
+_board_times = deque()
+_board_cache = {}
+
+def _board_limit(request, purpose, cap):
+    if request.headers.get("origin") != "https://ahky900-art.github.io":
+        raise HTTPException(403, "공식 대시보드에서 실행하세요.")
+    now = time.monotonic()
+    with _board_lock:
+        while _board_times and _board_times[0][0] < now-3600:
+            _board_times.popleft()
+        if sum(p==purpose for _,p in _board_times)>=cap:
+            raise HTTPException(429,"시간당 회의실 사용 한도에 도달했습니다. 잠시 후 다시 시도하세요.")
+        _board_times.append((now,purpose))
 
 @app.get("/boardroom/store")
-def board_store(authorization: str = Header(default="")):
-    _board_auth(authorization)
+def board_store(request: Request):
+    _board_limit(request,"store",120)
+    with _board_lock:
+        if time.monotonic() < _board_cache.get("until",0):
+            return _board_cache["data"]
     end = datetime.now(timezone(timedelta(hours=9)))
     start = end - timedelta(hours=24) + timedelta(milliseconds=1)
     orders, lines = set(), {}
@@ -1926,17 +1940,21 @@ def board_store(authorization: str = Header(default="")):
             raise ValueError()
     except Exception:
         raise HTTPException(502,"네이버 주문 집계 실패 · 주문 조회 권한, 접속 IP 및 응답 형식을 확인하세요.")
-    return JSONResponse({"period":start.strftime("%m/%d %H:%M")+" ~ "+end.strftime("%Y/%m/%d %H:%M KST"),
+    result = JSONResponse({"period":start.strftime("%m/%d %H:%M")+" ~ "+end.strftime("%Y/%m/%d %H:%M KST"),
                          "orders":len(orders),"payments":sum(lines.values())}, headers={"Cache-Control":"no-store"})
+
+    with _board_lock:
+        _board_cache.update(data=result,until=time.monotonic()+60)
+    return result
 
 class BoardTurn(BaseModel):
     step: int = Field(ge=0,le=7)
     context: str = Field(min_length=1,max_length=2400)
-    history: list[str]
+    history: list[str] = Field(max_length=7)
 
 @app.post("/boardroom/turn")
-def board_turn(req: BoardTurn, authorization: str = Header(default="")):
-    _board_auth(authorization)
+def board_turn(req: BoardTurn, request: Request):
+    _board_limit(request,"gpt",48)
     if len(req.history)!=req.step or any(not x.strip() or len(x)>1800 for x in req.history):
         raise HTTPException(400,"이전 발언을 확인하세요.")
     key = os.getenv("OPENAI_API_KEY","").strip()
