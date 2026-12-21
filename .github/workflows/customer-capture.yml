@@ -1,0 +1,34 @@
+name: Customer Lab screenshot check
+on:
+  push:
+    paths: ['.github/workflows/customer-capture.yml']
+  workflow_dispatch: {}
+permissions: {}
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    steps:
+      - run: pip install -q playwright pillow
+      - run: |
+          python - <<'PY'
+          from playwright.sync_api import sync_playwright
+          from PIL import Image
+          import base64,io
+          with sync_playwright() as pw:
+              p=pw.chromium.launch(channel='chrome').new_page(viewport={'width':1370,'height':950})
+              p.goto('https://ahky900-art.github.io/advertisement/?gap=21#customerLab',wait_until='domcontentloaded')
+              p.click('[data-page=customerLab]')
+              for i in [1,2,0]:
+                  p.select_option('#gapChoice',index=i)
+                  print(p.inner_text('#gapPath'))
+                  if i!=2:
+                      im=Image.open(io.BytesIO(p.locator('#gapLab').screenshot())).convert('RGB')
+                      buf=io.BytesIO()
+                      im.save(buf,'WEBP',quality=87)
+                      data=base64.b64encode(buf.getvalue()).decode()
+                      for j in range(0,len(data),2000): print('LABSHOT',i,data[j:j+2000])
+              p.fill('#gapB','0.5')
+              assert '-19,000' in p.inner_text('#gapResult')
+              p.click('#gapBoard')
+              assert '혼자' in p.input_value('#brTopic') and p.is_visible('#boardroom')
+          PY
