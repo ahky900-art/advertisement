@@ -149,7 +149,9 @@
 #gapLab{background:#f7f4f6;padding:clamp(10px,2vw,24px);min-width:0}
 #gapLab #mapPane{overflow:auto;background:white;border-radius:14px;margin:12px 0;border:1px solid #eadfe5}
 #gapLab svg{display:block;width:100%;min-width:960px;height:auto}
-#gapLab g{cursor:pointer;outline:none}#gapLab g:hover rect,#gapLab g:focus rect{stroke:#9d164f;stroke-width:3}
+#gapMap g[data-j]{cursor:pointer;outline:none}
+#gapMap g[data-j]>text{pointer-events:none}
+#gapMap g[data-j]:focus-visible>rect{stroke:#16395b;stroke-width:3}
 #gapLab button{background:#861644;font-size:14px}#gapLab #gapReset,#gapLab #gapProfit{background:white;color:#861644}
 #gapLab #gapPath{font-size:14px;color:#861644;font-weight:bold}
 #gapLab #gapTest{background:#fff;padding:14px;border-left:4px solid #9d164f}
