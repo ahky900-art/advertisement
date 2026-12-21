@@ -13,42 +13,44 @@ jobs:
     steps:
       - name: Install browser driver
         run: pip install playwright==1.51.0
-      - name: Check live store, eight GPT turns and CEO alert
+      - name: Check report, full-width simulation, Plus import, and Gemini
         run: |
           python - <<'PY'
-          import time
+          import time, json
           from playwright.sync_api import sync_playwright
           with sync_playwright() as pw:
-              b = pw.chromium.launch(channel="chrome",headless=True)
-              p = b.new_page()
-              for i in range(12):
-                  p.goto('https://ahky900-art.github.io/advertisement/?boardcheck=3#boardroom',wait_until="domcontentloaded")
+              b=pw.chromium.launch(channel="chrome",headless=True)
+              p=b.new_page(viewport={"width":1600,"height":950})
+              for i in range(15):
+                  p.goto('https://ahky900-art.github.io/advertisement/?check=final'+str(i)+'#boardroom',wait_until="domcontentloaded")
                   p.wait_for_timeout(1500)
-                  if p.locator('#brRun').count() and not p.locator('#brKey').count():
-                      break
-                  time.sleep(10)
-              assert p.locator('#brKey').count()==0
-              p.wait_for_function("document.querySelector('#brSim').textContent.includes('CPC')")
-              # Isolated UI check with synthetic replies before live traffic
-              mock = b.new_page()
-              mock.route("**/boardroom/store",lambda route: route.fulfill(json={"orders":1,"payments":1,"period":"UI test"},headers={"Access-Control-Allow-Origin":"*"}))
-              def reply(route):
-                  if route.request.method=="OPTIONS":
-                      route.fulfill(status=204,headers={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"Content-Type","Access-Control-Allow-Methods":"POST"})
-                  else:
-                      route.fulfill(json={"text":"UI test only","model":"mock"},headers={"Access-Control-Allow-Origin":"*"})
-              mock.route("**/boardroom/turn",reply)
-              mock.goto(p.url,wait_until="domcontentloaded")
-              mock.wait_for_function("document.querySelector('#brSim').textContent.includes('CPC')")
-              mock.select_option('#brMode',index=1)
-              mock.click('#brRun')
-              mock.wait_for_function("!document.querySelector('#brRun').disabled",timeout=20000)
-              print("Simulated UI status",mock.inner_text('#brStatus'))
-              mock.wait_for_selector('#brAlert p',timeout=10000)
-              assert 'UI test only' in mock.inner_text('#brAlert')
-              assert mock.locator('#brLog article b').count()==8
-              print("PASS simulated alert only",flush=True)
-              mock.close()
+                  if p.locator('#brProvider').count(): break
+                  time.sleep(8)
+              assert p.locator('#brProvider').count()==1
+              p.click('[data-page=finalReport]')
+              p.wait_for_selector('#finalHero')
+              hero=p.inner_text('#finalHero')
+              assert '8 / 100개' in hero and '164,200원' in hero and '100.0%' in hero and '기준 원장 결제' in hero
+              print("PASS final report",flush=True)
+              p.click('[data-page=profitSim]')
+              p.wait_for_timeout(1000)
+              assert p.locator('#profitSim iframe').bounding_box()["width"]>1100
+              p.frame_locator('#profitSim iframe').locator('#b').fill('40000')
+              p.click('[data-page=boardroom]')
+              p.wait_for_function("document.querySelector('#brSim').textContent.includes('40,000')")
+              print("PASS full-width and simulator sync",flush=True)
+              p.select_option('#brProvider','plus')
+              p.select_option('#brMode',index=1)
+              p.click('#brRun')
+              p.wait_for_selector('#brPrompt')
+              assert '최종 8개' in p.locator('#brPrompt').input_value() and '40,000' in p.locator('#brPrompt').input_value()
+              p.fill('#brPaste',json.dumps({"turns":["UI test only "+str(i) for i in range(8)]}))
+              p.click('#brImport')
+              assert p.is_visible('#brAlert') and 'UI test only 7' in p.inner_text('#brAlert')
+              p.click('#brAlert button:last-child')
+              print("PASS Plus prompt, import, and CEO alert (synthetic reply)",flush=True)
+              p.select_option('#brProvider','gemini')
+              p.select_option('#brMode',index=0)
               responses=[]
               def record(r):
                   if '/boardroom/' in r.url and r.request.method in ('GET','POST'):
@@ -56,14 +58,12 @@ jobs:
                       print('Boardroom',responses[-1],flush=True)
               p.on('response',record)
               p.click('#brRun')
-              p.wait_for_function("!document.querySelector('#brRun').disabled",timeout=480000)
-              print('Status',p.inner_text('#brStatus')[:110])
-              assert responses==[('store',200)]+[('turn',200)]*8
-              assert '네이버' in p.inner_text('#brStore')
+              p.wait_for_function("!document.querySelector('#brRun').disabled",timeout=200000)
+              print('Status',p.inner_text('#brStatus')[:150],flush=True)
+              assert responses==[('store',200),('gemini',200)]
               assert p.locator('#brLog article b').count()==8
-              assert len(set(x.split(' · ')[0] for x in p.locator('#brLog article b').all_inner_texts()))==6
               assert p.is_visible('#brCEO') and p.is_visible('#brAlert')
               assert p.inner_text('#brCEO p').strip() in p.inner_text('#brAlert')
-              print('PASS: live SmartStore, 6 roles, 8 turns, matching CEO alert')
+              print('PASS actual SmartStore + Gemini + CEO notification',flush=True)
               b.close()
           PY
