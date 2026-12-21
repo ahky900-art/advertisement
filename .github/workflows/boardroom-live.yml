@@ -42,7 +42,9 @@ jobs:
               mock.wait_for_function("document.querySelector('#brSim').textContent.includes('CPC')")
               mock.select_option('#brMode',index=1)
               mock.click('#brRun')
-              mock.wait_for_selector('#brAlert',timeout=10000)
+              mock.wait_for_function("!document.querySelector('#brRun').disabled",timeout=20000)
+              print("Simulated UI status",mock.inner_text('#brStatus'))
+              mock.wait_for_selector('#brAlert p',timeout=10000)
               assert 'UI test only' in mock.inner_text('#brAlert')
               assert mock.locator('#brLog article b').count()==8
               print("PASS simulated alert only",flush=True)
