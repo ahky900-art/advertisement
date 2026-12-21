@@ -98,7 +98,7 @@
     <p class="dr-note">Mystery Shopper와 Customer Lab에 연결되는 실험 가정값입니다. 초기값은 가상 예시이며 실제 수요·매출이 아닙니다. 방문 수 × (시험 구매율 − 기존 구매율) ÷ 100 × 객단가. 상품 대체·비용은 제외합니다. 중복 고객/경로 매출은 합산하지 않습니다.</p>
     <div class="dr-actions">
       <button id="drOntology">온톨로지 열기 →</button><button id="drMystery" class="dr-secondary">Mystery Shopper 평가 →</button>
-      <button id="drBoard" class="dr-secondary">Boardroom 검토 안건 →</button><button id="drProfit" class="dr-secondary">광고 손익 시험 →</button><button id="drContent" class="dr-secondary">콘텐츠 제작 초안 →</button>
+      <button id="drBoard" class="dr-secondary">Boardroom 검토 안건 →</button><button id="drProfit" class="dr-secondary">광고 손익 시험 →</button><button id="drContent" class="dr-secondary">콘텐츠 제작 초안 →</button><button id="drMechanism" class="dr-secondary">상품 메뉴 설계 →</button>
       <button type="button" class="dr-secondary" id="drAds">광고 분석 원본 →</button>
     </div>
     <p id="drActionNotice" class="dr-note" aria-live="polite"></p>
@@ -267,6 +267,8 @@
       $('publishIntegrationStatus').textContent='수요 레이더 기획 초안 전달 완료 · 실제 상품 사실 및 가격·재고 확인 후 생성하세요. 자동 게시되지 않습니다.';
       move('publishing');
     };
+    $('drMechanism').onclick=()=>bridge.openMechanism?.(route());
+    window.DemandRadar.getSelection=()=>{const r=evidence(o());return {name:r.op.name,score:r.score,coverage:r.coverage,route:route(),region:$('drRegion').value,date:$('drDate').value,keyword:r.op.keyword};};
     $('drAds').onclick=()=>move('ads');
     window.addEventListener('demand-radar-ads',renderRanking);
     window.DemandRadar.openRoute=function(id){const i=opportunities.findIndex(op=>op.routes.includes(Number(id)));if(i<0)return;selection[i]=Number(id);setSelected(i);move('demandRadar')};
@@ -276,3 +278,4 @@
   }
   window.DemandRadar={init};
 })();
+
