@@ -1,0 +1,73 @@
+<!doctype html><html lang=ko><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>광고 손익 시뮬레이션</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;background:#f8f1f4;color:#122d41;max-width:1160px;font:15px/1.55 system-ui;word-break:keep-all;padding:18px}header,section{padding:23px;border-radius:18px;background:white;margin-bottom:15px}header{background:#9d164f;color:white}h1,h2,p{margin:4px 0 12px}h1{font-size:27px}h2{font-size:19px}small,p,summary{color:#506779;font-size:14px}header small{color:#ffdf90;letter-spacing:2px}.row,.stats{display:grid;grid-template-columns:1fr 1fr;gap:15px}.stats{grid-template-columns:repeat(4,1fr);margin-top:18px}.stats div{border-left:2px solid #f7ba24;padding-left:13px;color:#fce7ee;font-size:13px}strong{display:block;font-size:23px;color:white}input,button{font:inherit;min-width:0;border-radius:8px;border:1px solid #cbd9e1;padding:8px;color:inherit;background:white}input{width:100%;accent-color:#9d164f}button,summary,g{cursor:pointer}button:hover,button:focus-visible{outline:2px solid #9d164f}button.main{background:#9d164f;color:white;border:0;padding:10px 16px}label{display:block;font-size:14px;color:#385668}output{float:right;font-weight:bold;color:#9d164f}aside{background:#fbf0f4;padding:14px;border-radius:11px;margin:12px 0}svg{width:100%;display:block}g:hover rect,g:focus rect{stroke:#1472b4;stroke-width:3}#map{display:grid;grid-template-columns:44px repeat(7,1fr);gap:3px;align-items:center;text-align:center;font-size:12px;margin:12px 0}#map button{font-weight:650;font-size:12px;border:0;padding:10px 0;border-radius:4px}#map .sel{outline:3px solid #9d164f;z-index:1}#bars div{display:grid;grid-template-columns:45px 1fr 60px;align-items:center;font-size:13px}i{background:#16877d;height:10px;border-radius:3px}#actual{white-space:pre-line}details{margin-top:14px}section{min-width:0}@media(max-width:850px){.row{grid-template-columns:1fr}.stats{grid-template-columns:1fr 1fr}body{padding:8px}section,header{padding:14px}#map button{font-size:10px}#map{gap:2px;grid-template-columns:38px repeat(7,1fr)}strong{font-size:20px}}
+.risk{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:12px 0}.risk div{background:#f3f6f8;padding:10px;border-radius:8px}.risk b{display:block;font-size:clamp(16px,3vw,26px)}#bars div{grid-template-columns:12% 28% 1fr 60px;gap:4px;padding:5px 0;border-bottom:1px solid #f8f1f4;overflow-wrap:anywhere}#bars b{text-align:right}#bars span{min-width:0;word-break:normal}@media(max-width:520px){.risk div{font-size:12px;padding:6px}#bars div{font-size:11px}}</style>
+<aside id=warn>파일을 다운로드한 뒤 Chrome 또는 Edge에서 열어 주세요.</aside>
+<header><small>GROUP 1　 /　 MONTE CARLO</small><h1>광고 손익 시뮬레이션</h1>광고 손익 시뮬레이션 · 수동 입력형 프로토타입<div class=stats id=stats></div></header>
+<section><h2>01　기준 실적과 가정</h2><p>30일 광고 집계를 기준으로 계산합니다. 전체 판매 수량과 광고 전환은 따로 봅니다. 예산·CPC·건당 이익은 예시이며 직접 수정할 수 있습니다.</p>
+<div class=stats id=fields></div><p id=base></p>
+<div class=row><label>클릭당 비용 (CPC)<output id=oc></output><input id=c type=range min=10 max=800 step=1 value=100></label><label>구매 전환율 (CVR)<output id=oq></output><input id=q type=range min=0 max=10 step=0.001 value=0.806></label></div>
+<button id=reset>기준 조건 복원</button> <button id=cheap>CPC 20% 절감 가정</button> <button id=better>CVR 1.5배 가정</button><aside id=read aria-live=polite></aside></section>
+<div class=row><section><h2>02　광고 지표 관계도</h2><p>항목을 누르면 연결된 계산과 의미가 표시됩니다. 화살표는 계산 방향입니다.</p><svg viewBox="0 0 440 355" id=graph></svg><aside id=ex></aside><small>예산만큼 클릭을 확보할 수 있다고 가정합니다. 과거 노출과 CTR은 참고 지표이며 CPC에 따른 노출 변화는 추정하지 않습니다.</small></section>
+<section><h2>03　손익 열지도</h2><p>가로는 클릭 비용, 세로는 구매 전환율입니다. 칸을 누르면 해당 조건이 왼쪽 관계도에 반영됩니다.</p>
+<small>주황 − 손실　·　흰색 ≈ 손익분기　·　청록 + 이익</small><div id=map></div><center>클릭당 비용 (원) →</center><aside id=point></aside><small>각 칸은 예상 광고 후 이익(천 원)입니다. 진할수록 금액의 절댓값이 큽니다. 테두리는 선택 조건이며 축은 선택 조건에 맞춰 구성됩니다.</small></section></div>
+<section><h2>04　몬테카를로 시뮬레이션 · 손익 확률</h2><p>선택한 조건으로 광고를 1만 번 가상 집행합니다. 아래 막대는 각 손익 구간에 속한 실험의 비율입니다.</p><button class=main id=run>10,000회 다시 실행</button><div id=summary aria-live=polite></div><div id=bars></div>
+<details><summary>모델과 한계</summary><p>클릭 수 = 예산 ÷ CPC의 정수 부분. 기대 구매 = 클릭 수 × CVR. 광고 후 기대이익 = 기대 구매 × 주문당 공헌이익 − 실제 가상 지출. 주문당 공헌이익은 광고비 외 변동비를 제외한 금액입니다. 각 반복에서 구매 수는 이항분포를 따릅니다. 선택한 CVR을 고정해 해당 조건의 우연한 구매 변동만 보여줍니다. 전환율 자체의 불확실성은 포함하지 않습니다. 초기 기준 전환 5건으로 향후 성과를 확정할 수 없습니다.</p></details></section>
+
+<p>오프라인 계산 전용 · 서버 전송, 광고 집행, 자동 학습 없음 · 새로고침 시 초기화</p>
+<script>
+const $=x=>document.getElementById(x),V=x=>+$(x).value,T=(x,t)=>$(x).textContent=t,F=x=>Math.round(x).toLocaleString('ko'),W=x=>F(x)+'원',P=x=>(x*100).toFixed(3)+'%',D=x=>x.toFixed(2)
+$('fields').innerHTML=[['imp','노출',431983],['cl','클릭',620],['k','광고 전환',5],['b','예산 (원)',20000],['m','건당 공헌이익 (원)',9000]].map(([id,t,x])=>'<label>'+t+'<input type=number min='+(id==='k'?0:1)+' max=100000000 required id='+id+' value='+x+'></label>').join('')
+let selected=7,state,count=0,baseQ=()=>V('k')/V('cl')
+function preset(c,f){$('c').value=c;$('q').value=100*baseQ()*f;draw()}
+$('reset').onclick=()=>preset(100,1);$('cheap').onclick=()=>preset(80,1);$('better').onclick=()=>preset(100,1.5)
+$('fields').oninput=e=>{if(['cl','k'].includes(e.target.id))$('q').value=baseQ()*100;draw()}
+$('c').oninput=$('q').oninput=()=>draw()
+function draw(){
+clearTimeout(pending);pending=setTimeout(simulate,220);state=null;for(let id of ['graph','map','summary','bars','stats','base','point','ex','oc','oq'])T(id,'')
+$('run').disabled=true
+if(![...$('fields').querySelectorAll('input')].every(e=>e.checkValidity())||V('k')>V('cl')||V('cl')>V('imp')||baseQ()>.1){T('read','노출 ≥ 클릭 ≥ 전환을 확인하세요. 이 버전은 기준 CVR 0~10%를 지원합니다.');return}
+let c=V('c'),q=V('q')/100,b=V('b'),m=V('m'),n=Math.floor(b/c),s=n*c,y=n*q,z=y*m-s,r=Math.round(baseQ()*100000)/100000,ref=Math.floor(b/100)*(r*m-100)
+state={n,q,m,s,y};$('run').disabled=!n||n>10000;
+if($('run').disabled)T('summary','가상 집행은 1~10,000클릭 범위에서 가능합니다.')
+T('base','기준 CTR '+P(V('cl')/V('imp'))+'　·　기준 CVR '+P(r)+'　·　비교 기준 CPC 100원 (가정)')
+T('oc',W(c));T('oq',P(q))
+$('stats').innerHTML=['가상 클릭|'+F(n)+'회','기대 구매|'+D(y)+'건','광고 후 기대이익|'+W(z),'손익분기 CVR|'+P(c/m)].map(x=>'<div>'+x.replace('|','<strong>')+'</strong></div>').join('')
+T('read',!n?'예산이 클릭 비용보다 작습니다.':'클릭 1회당 기대 공헌이익은 '+W(q*m)+'이고 비용은 '+W(c)+'입니다. '+(q*m<c?'현재 전환율에서 손실을 피하려면 CPC를 '+Math.floor(q*m)+'원 이하로 낮춰야 합니다.':'이 조건에서는 기대이익이 0원 이상입니다.')+' 기준 대비 기대이익 변화 '+(z>ref?'+':'')+W(z-ref)+'.')
+let nodes=[['예산',W(b),'가상 집행에 쓸 수 있는 금액입니다.'],['CPC',W(c),'같은 예산에서 클릭 비용이 낮으면 더 많은 클릭을 살 수 있습니다.'],['CVR',P(q),'클릭 100회당 평균 '+D(q*100)+'건이 구매한다고 가정합니다.'],['클릭',F(n)+'회',W(b)+' ÷ '+W(c)+'의 정수 부분입니다.'],['가상 지출',W(s),F(n)+'회 × '+W(c)+'입니다.'],['기대 구매',D(y)+'건',F(n)+'회 × '+P(q)+'입니다. 소수점은 여러 번 반복한 평균입니다.'],['건당 이익',W(m),'판매가에서 원가, 수수료, 배송비 등 변동비를 뺀 금액입니다.'],['광고 후 이익',W(z),'기대 구매 × '+W(m)+' − 광고비 '+W(s)+'입니다.']]
+let pos=[[220,35],[70,35],[370,35],[220,130],[70,225],[220,225],[370,225],[220,320]],edges=[[0,3],[1,3],[2,5],[3,5],[3,4],[1,4],[4,7],[5,7],[6,7]]
+function graph(){
+let g=$('graph');g.innerHTML='<defs><marker id="arr" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#9d164f"/></marker></defs>'
+const paths=['M220 63V99','M102 63L186 99','M370 63V174L257 194','M220 158V194','M184 158L102 194','M70 63V194','M70 253L179 289','M220 253V289','M370 253L261 289']
+for(let [i,j] of edges){let path=paths[edges.findIndex(e=>e[0]===i&&e[1]===j)];g.innerHTML+='<path d="'+path+'" fill="none" stroke="'+([i,j].includes(selected)?'#9d164f':'#c6a8b7')+'" stroke-width="2" marker-end="url(#arr)"/>'}
+nodes.forEach(([t,v],i)=>{let [x,y]=pos[i];g.innerHTML+='<g tabindex="0" role="button" transform="translate('+x+' '+y+')"><rect x="-61" y="-28" width="122" height="56" rx="11" fill="'+(i===selected?'#841542':i===7&&z<0?'#ffe4d1':'#f8e6ef')+'"/><text text-anchor="middle" fill="'+(i===selected?'white':'#143a50')+'" font-size="14"><tspan x="0" y="-5">'+t+'</tspan><tspan x="0" y="16" font-size="'+(v.length>11?11:16)+'" font-weight="700">'+v+'</tspan></text></g>'})
+g.querySelectorAll('g').forEach((e,i)=>{e.onclick=()=>{selected=i;graph()};e.onkeydown=k=>{if(k.key==='Enter')e.onclick()}});T('ex',nodes[selected][0]+' · '+nodes[selected][2])}
+graph()
+let xs=[40,60,80,100,120,150,200],ys=[2.5,2,1.5,1.2,1,.8,.5]
+function include(a,x){if(!a.includes(x)){a[a.map(v=>Math.abs(v-x)).indexOf(Math.min(...a.map(v=>Math.abs(v-x))))]=x}return a}
+include(xs,c);include(ys,V('q'))
+let values=ys.flatMap(t=>xs.map(u=>Math.floor(b/u)*(t*m/100-u))),max=Math.max(1,...values.map(Math.abs))
+$('map').innerHTML='<b>CVR</b>'+xs.map(x=>'<b>'+x+'</b>').join('')
+ys.forEach(t=>{let l=document.createElement('span');l.textContent=t+'%';$('map').append(l);xs.forEach(u=>{let h=document.createElement('button'),v=Math.floor(b/u)*(t*m/100-u),a=Math.sqrt(Math.abs(v)/max);h.style.background='rgba('+(v<0?'216,79,12':'0,126,115')+','+a+')';if(a>.72)h.style.color='white';h.textContent=(v>0?'+':'')+(v/1000).toFixed(1);h.title=u+'원 · '+t+'% · '+W(v);if(u===c&&t===V('q'))h.className='sel';h.onclick=()=>{$('c').value=u;$('q').value=t;draw()};$('map').append(h)})})
+T('point','선택 조건　'+W(c)+' × CVR '+P(q)+' → '+W(z)+' 예상. '+(n?'이익을 내려면 최소 '+(Math.floor(s/m)+1)+'건의 구매가 필요합니다.':'클릭 확보가 어렵습니다.'))
+}
+let pending
+function simulate(){
+clearTimeout(pending)
+if(!state||$('run').disabled)return
+const {n,q,m,s}=state,counts=[0,0,0],freq=new Map(),colors=['#c74b21','#657388','#007e72'],names=['적자','본전','흑자']
+let sum=0
+for(let i=0;i<10000;i++){
+let k=0;for(let j=0;j<n;j++)if(Math.random()<q)k++
+let profit=k*m-s;counts[1+Math.sign(profit)]++;sum+=profit
+freq.set(k,1+(freq.get(k)||0))
+}
+const threshold=Math.floor(s/m)+1
+let ranges=['0~'+(Math.ceil(s/m)-1)+'건',s%m?'해당 없음':s/m+'건',threshold+'건 이상']
+$('summary').innerHTML='<p>실행 '+(++count)+'회차 · 10,000회 완료　/　평균 손익 '+W(sum/10000)+'</p><div style="display:flex;height:32px;border-radius:9px;overflow:hidden">'+counts.map((x,i)=>'<span style="width:'+x/100+'%;background:'+colors[i]+'"></span>').join('')+'</div><div class="risk">'+counts.map((x,i)=>'<div style="color:'+colors[i]+'">'+names[i]+' <b>'+D(x/100)+'%</b><br>'+ranges[i]+'<br>'+F(x)+'회</div>').join('')+'</div><aside>구매 '+(threshold-1)+'건이면 '+W((threshold-1)*m-s)+'이고, '+threshold+'건이면 '+W(threshold*m-s)+'입니다. '+(threshold>n?'현재 클릭 수로는 흑자에 도달할 수 없습니다.':'')+'</aside><b>구매 건수별 손익과 발생 확률</b>'
+let keys=[...freq.keys()].sort((a,b)=>a-b),step=Math.ceil((keys.at(-1)-keys[0]+1)/12),bins=new Map()
+for(let k of keys){let i=1+Math.sign(k*m-s),id=i+'_'+Math.floor(k/step),r=bins.get(id)||[k,k,0,i];r[1]=k;r[2]+=freq.get(k);bins.set(id,r)}
+$('bars').innerHTML=[...bins.values()].map(([l,h,x,i])=>'<div><span>'+l+(h===l?'':'~'+h)+'건</span><span style="color:'+colors[i]+'">'+W(l*m-s)+(l===h?'':' ~ '+W(h*m-s))+'</span><i style="background:'+colors[i]+';width:'+x/100+'%"></i><b>'+D(x/100)+'%</b></div>').join('')
+}
+$('run').onclick=simulate;draw();simulate();$('warn').remove()
+</script></html>
