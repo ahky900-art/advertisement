@@ -35,13 +35,13 @@ async function storeData(){
  '네이버 · '+d.period+'\n유효 주문 '+d.orders+'건 · 상품 결제액 '+money(d.payments)+' (취소·반품 완료 제외)'
 }
 const toast=document.createElement('aside')
-toast.id='brAlert';toast.hidden=true;toast.setAttribute('role','alert');document.body.append(toast)
+toast.id='brAlert';toast.hidden=true;toast.style.display='none';toast.setAttribute('role','alert');document.body.append(toast)
 function show(text){
  toast.replaceChildren()
  const p=document.createElement('p');p.textContent='CEO 최종 결정 · 실행 전 검토\n'+text;toast.append(p)
  for(const name of ['회의 보기','닫기']){
- const b=document.createElement('button');b.textContent=name;b.onclick=()=>{toast.hidden=true;if(name==='회의 보기'){go('boardroom');el('CEO').scrollIntoView()}};toast.append(b)}
- toast.hidden=false
+ const b=document.createElement('button');b.textContent=name;b.onclick=()=>{toast.hidden=true;toast.style.display='none';if(name==='회의 보기'){go('boardroom');el('CEO').scrollIntoView()}};toast.append(b)}
+ toast.hidden=false;toast.style.display='block'
  try{if(window.Notification&&Notification.permission==='granted')new Notification('AI Boardroom · CEO 결정',{body:text.split('\n')[0].slice(0,90)})}catch{}
 }
 function lock(v){
@@ -52,7 +52,7 @@ async function run(meeting){
  if(controller)return
  controller=new AbortController();lock(true)
  try{
- el("CEO").hidden=toast.hidden=true;el("Log").replaceChildren()
+ el("CEO").hidden=toast.hidden=true;toast.style.display="none";el("Log").replaceChildren()
  const topic=el('Topic').value.trim(),scenario=sim
  if(meeting&&(!topic||!scenario))throw Error('안건과 시뮬레이션 입력을 확인하세요.')
  status('실적 확인 중')
