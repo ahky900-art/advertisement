@@ -1,5 +1,8 @@
 (()=>{
 const el=id=>document.getElementById('br'+id), frame=document.querySelector('#profitSim iframe')
+el('Key')?.closest('label')?.remove()
+el('Run').textContent='전략회의 시작'
+el('Run').closest('article').querySelector('small').textContent='주문자 정보 없이 집계값과 가정, 안건만 GPT에 전달합니다. 개인정보는 입력하지 마세요. 회의당 최대 8회 유료 호출 · 서버당 시간당 48회 한도 · 주문 집계 1분 캐시. 실제 광고와 발주는 변경되지 않습니다.'
 const roles=['Muse · 마케팅','Pickle · 광고운영','Critic · 잠재고객 가설','Source · 구매','Ledger · 재무','Muse · 수정 제안','Pickle · 재반론','Judge · CEO']
 const status=t=>el('Status').textContent=t
 const money=x=>Math.round(x).toLocaleString('ko')+'원'
@@ -18,9 +21,7 @@ el('Edit').onclick=()=>go('profitSim')
 el('Notify').onclick=async()=>status(window.Notification&&await Notification.requestPermission()==='granted'?'브라우저 알림 허용됨':'화면 알림만 사용합니다.')
 el('Mode').onchange=()=>el('Store').textContent='실적 새로고침 또는 회의 시작을 눌러주세요.'
 async function call(path,body){
- const key=el('Key').value.trim()
- if(!key)throw Error('회의실 토큰을 입력하세요.')
- const r=await fetch(LOCAL_AGENT_API+'/boardroom/'+path,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.any([controller.signal,AbortSignal.timeout(95000)])})
+ const r=await fetch(LOCAL_AGENT_API+'/boardroom/'+path,{method:body?'POST':'GET',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.any([controller.signal,AbortSignal.timeout(95000)])})
  const d=await r.json().catch(()=>({}))
  if(!r.ok)throw Error(typeof d.detail==='string'?d.detail:'회의 서버 오류 '+r.status)
  return d
@@ -44,13 +45,14 @@ function show(text){
  try{if(window.Notification&&Notification.permission==='granted')new Notification('AI Boardroom · CEO 결정',{body:text.split('\n')[0].slice(0,90)})}catch{}
 }
 function lock(v){
- for(const id of ['Mode','Sync','Run','Topic','Key','Edit'])el(id).disabled=v
+ for(const id of ['Mode','Sync','Run','Topic','Edit'])el(id).disabled=v
  el('Stop').disabled=!v
 }
 async function run(meeting){
  if(controller)return
  controller=new AbortController();lock(true)
  try{
+ el("CEO").hidden=toast.hidden=true;el("Log").replaceChildren()
  const topic=el('Topic').value.trim(),scenario=sim
  if(meeting&&(!topic||!scenario))throw Error('안건과 시뮬레이션 입력을 확인하세요.')
  status('실적 확인 중')
