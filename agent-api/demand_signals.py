@@ -48,11 +48,11 @@ def weather_forecast(city):
         data = {}
         for point in properties["timeseries"]:
             local = datetime.fromisoformat(point["time"].replace("Z", "+00:00")).astimezone(KST)
-            # Noon local time; future dates with only six-hour samples may use nearest time, explicitly labelled.
+            # Choose nearest available time to noon; for today, noon may already be past.
             distance = abs(local.hour * 60 + local.minute - 720)
             temp = float(point["data"]["instant"]["details"]["air_temperature"])
             day = local.date().isoformat()
-            if distance <= 180 and math.isfinite(temp) and (day not in data or distance < data[day]["distance"]):
+            if math.isfinite(temp) and (day not in data or distance < data[day]["distance"]):
                 data[day] = {"temperature": temp, "local_time": local.strftime("%H:%M"), "distance": distance}
         return {**base, "status": "ok" if data else "upstream_error",
             "updated_at": properties.get("meta", {}).get("updated_at"),
