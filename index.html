@@ -52,15 +52,41 @@
 <section class="page active" id="home"><button class="gapLink" onclick="go('customerLab')">Funnel 4 · 고객별 판매 기회 지도 열기 →</button> <button class="gapLink" onclick="go('mysteryShopper')">AI Mystery Shopper · 잠재 매출 우선순위 →</button> <button class="gapLink" onclick="go('demandRadar')">Demand Radar · 수요 기회 →</button> <button class="gapLink" onclick="go('mechanismDesign')">Mechanism Design · 상품 메뉴 설계 →</button>
 <div class="card" style="margin-bottom:12px;padding:18px 20px;background:#9d164f;color:#fff;border:1px solid #9d164f;border-bottom:4px solid #f7ba24;border-radius:3px">
  <div style="display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px">
-  <div><div style="font-size:22px;font-weight:900">최종 프로젝트 KPI · 2026.12.14</div><div style="font-size:11px;opacity:.75;margin-top:4px">네이버 판매·방문 원장 (11.14–12.13) · 12.14 최종보고서 기준</div></div>
+  <div><div style="font-size:22px;font-weight:900">최종 프로젝트 KPI · 2026-12-23</div><div style="font-size:11px;opacity:.75;margin-top:4px">기준 원장 (11.14–12.13) + Sprint (12.20 마감)</div></div>
   <button class="action" style="background:#f7ba24;color:#64152f;border-color:#f7ba24" onclick="go('finalReport')">최종보고서 · 실행 현황 보기</button>
  </div>
- <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:10px">
-  <div style="padding:12px;background:#7e1745;border-radius:3px"><div style="font-size:12px;opacity:.75">순판매 목표</div><div style="font-size:26px;font-weight:800;color:#f7ba24">6 <span style="font-size:13px;color:white">/ 100건</span></div><div style="height:6px;border-radius:5px;background:#64152f;margin-top:10px"><div style="width:6%;height:100%;border-radius:5px;background:#f7ba24"></div></div><div style="font-size:11px;margin-top:6px">6% 달성 · 94건 부족 · 결제 8 / 환불 2</div></div>
-  <div style="padding:12px;background:#7e1745;border-radius:3px"><div style="font-size:12px;opacity:.75">총판매금액</div><div style="font-size:26px;font-weight:800">172,200<span style="font-size:13px">원</span></div><div style="font-size:11px;margin-top:6px">환불 37,000원 · 순매출과 구분</div></div>
-  <div style="padding:12px;background:#7e1745;border-radius:3px"><div style="font-size:12px;opacity:.75">순매출</div><div style="font-size:26px;font-weight:800;color:#ffffff">135,200<span style="font-size:13px">원</span></div><div style="font-size:11px;margin-top:6px">총매출 − 환불금액</div></div>
-  <div style="padding:12px;background:#7e1745;border-radius:3px"><div style="font-size:12px;opacity:.75">순이익 / 순이익률</div><div style="font-size:26px;font-weight:800;color:#ffffff">미확정</div><div style="font-size:11px;margin-top:6px">구매원가·수수료 검증 완료 · 최종 광고비 확인 필요</div></div>
- </div>
+ <style>
+#weeklyKpi{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+#weeklyKpi article{padding:14px;background:#79123d;border-radius:6px;font-variant-numeric:tabular-nums}
+#weeklyKpi strong,#weeklyKpi small,#weeklyKpi b{display:block}
+#weeklyKpi strong{font-size:clamp(20px,1.9vw,29px);margin:6px 0 10px;line-height:1.24;color:white}
+#weeklyKpi small{font-size:12px;color:#f8dbe7}
+#weeklyKpi b{margin-top:5px;color:#ffda74;font-size:13px}
+@media(max-width:1030px){#weeklyKpi{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:450px){#weeklyKpi{grid-template-columns:1fr}}
+</style>
+<section id="weeklyKpi" aria-label="12월 20일 누계와 12월 13일 누계 비교">
+<article><span>판매수량 (묶음 포함)</span><strong>8개</strong><small>지난주 누계 7개</small><b>지난주 대비 +1개</b></article>
+<article><span>총판매금액</span><strong>201,200원</strong><small>지난주 누계 172,200원</small><b>지난주 대비 +29,000원</b></article>
+<article><span>순매출</span><strong>164,200원</strong><small>지난주 누계 135,200원</small><b>지난주 대비 +29,000원</b></article>
+<article><span>광고비</span><strong>100,000원</strong><small>지난주 누계 90,000원</small><b>지난주 대비 +10,000원</b></article>
+</section>
+<div id="weeklyKpiNote" style="margin-top:12px;font-size:13px">12.20 누계 / 12.13 마감 대비 · 판매 목표 8 / 100개 (8%) · 환불 37,000원</div>
+<script>
+document.addEventListener('DOMContentLoaded',()=>{
+ const s=window.GR1FinalReport;
+ if(!s || !Number.isFinite(s.finalNetRevenue))return;
+ const fmt=n=>n.toLocaleString('ko-KR');
+ const week=[[s.salesUnits,s.orders+s.bundleExtraUnits,'개'],[s.finalGrossRevenue,s.grossRevenue,'원'],[s.finalNetRevenue,s.netRevenue,'원'],[100000,90000,'원']];
+ document.querySelectorAll('#weeklyKpi article').forEach((el,i)=>{
+  const [now,last,unit]=week[i],diff=now-last;
+  el.querySelector('strong').textContent=fmt(now)+unit;
+  el.querySelector('small').textContent='지난주 누계 '+fmt(last)+unit;
+  el.querySelector('b').textContent='지난주 대비 '+(diff>0?'+':'')+fmt(diff)+unit;
+ });
+ document.getElementById('weeklyKpiNote').textContent='12.20 누계 / 12.13 마감 대비 · 판매 목표 '+s.salesUnits+' / '+s.target+'개 ('+fmt(100*s.salesUnits/s.target)+'%) · 환불 '+fmt(s.refundAmount)+'원';
+});
+</script>
  <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;align-items:center"><span style="font-size:12px;color:#f8eaf1">방문 586건 · 구매전환율 1.37% · 유효 전환율 1.02% · 환불금액 비율 21.5% | SNS 문구·프롬프트 생성 검증 · 수동 게시</span><button class="chip" onclick="go('publishing')">콘텐츠 생성 · 게시 준비</button></div>
 </div>
 <div class="page-title"><div><h1>실제 연동 데이터</h1><div class="sub">네이버 검색광고 API와 Instagram 게시물 성과 데이터 기준 · 확인되지 않은 매출·전환 수치는 표시하지 않습니다.</div></div><button class="action" onclick="refreshDashboard()">전체 데이터 새로고침 ↻</button></div>
