@@ -41,3 +41,22 @@ test('module mount, missing costs, controls and linked context',()=>{
  assert.match(el('mdContext').textContent,/Customer Lab.*1인 가구/);assert.match(el('mdContext').textContent,/방문 200명/);assert.equal(w.page,'mechanismDesign');
  el('mdClearCosts').onclick();assert.equal(el('mdOptimize').disabled,true);
 });
+test('quick slider shows IR/IC, switches customer type, handles ties, and syncs the advanced price',()=>{
+ const {el}=mount();
+ assert.equal(el('mdQuickChoice').textContent,'과메기 10미 야채세트 구매');
+ assert.equal(el('mdQuickIRStatus').textContent,'충족');
+ assert.equal(el('mdQuickICStatus').textContent,'충족');
+ el('mdQuickSlider').value='34000';el('mdQuickSlider').input();
+ assert.equal(el('mdPH').value,'34000');
+ assert.equal(el('mdQuickICStatus').textContent,'위반');
+ assert.equal(el('mdQuickChoice').textContent,'과메기 도시락 구매');
+ el('mdQuickSlider').value='32000';el('mdQuickSlider').input();
+ assert.equal(el('mdQuickICStatus').textContent,'무차별');
+ assert.match(el('mdQuickChoice').textContent,/무차별/);
+ el('mdFocusL').onclick();
+ assert.equal(el('mdQuickChoice').textContent,'과메기 도시락 구매');
+ el('mdPH').value='30000';el('mdPH').input();
+ assert.equal(el('mdQuickSlider').value,'30000');
+ el('mdFocusH').onclick();
+ assert.equal(el('mdQuickChoice').textContent,'과메기 10미 야채세트 구매');
+});
